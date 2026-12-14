@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>从选人到周回 · FGO 羁绊规划器使用指南</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f1f5fc;color:#172b50;font:16px/1.8 "Microsoft YaHei",sans-serif}
+main,header>div,nav>div{max-width:1040px;margin:auto;padding:0 24px}header{background:radial-gradient(ellipse at 85% 80%,#5639ac,transparent 52%),linear-gradient(120deg,#0c214a,#164694);color:white;border-bottom:3px solid #d4ad59}
+header>div{position:relative;padding-block:52px;overflow:hidden}header svg{position:absolute;right:5%;top:-54px;width:350px;opacity:.6}
+header p,header h1,header small{position:relative;margin:0}header p{color:#dae8ff}small,b{color:#29559f}small{font-weight:bold;letter-spacing:.13em}header small{color:#f3d698}
+h1{font-size:clamp(30px,5vw,48px);letter-spacing:.03em}nav{position:sticky;top:0;background:#fff;box-shadow:0 2px 14px #1b427810;z-index:1}nav>div{display:flex;gap:24px;overflow:auto}a{color:#194f9e;text-decoration:none}nav a{white-space:nowrap;font-weight:600;padding:13px 0;border-bottom:3px solid transparent}nav a:hover,nav a:focus{border-color:#dda843}
+section{background:white;border:1px solid #dae3f3;margin:24px 0;padding:clamp(18px,4vw,36px);border-radius:16px;scroll-margin:80px}
+h2,h3,p{margin:0 0 12px}h2{line-height:1.4;font-size:24px}h2 span{color:#af8328;margin-right:12px;font-size:18px}h3{font-size:17px;margin-top:20px}ol{padding-left:24px}li{margin:8px 0}li::marker{font-weight:bold;color:#29559f}aside{padding:16px 18px;background:#f0f5ff;border-left:3px solid #4275ce;border-radius:5px}strong{color:#5b4198}table{width:100%;border-collapse:collapse;text-align:left}td,th{padding:12px 8px;border-bottom:1px solid #e2e8f4}th{color:#476797}td:first-child{font-weight:bold;width:23%}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin:24px 0}.grid a{padding:20px;background:white;border:1px solid #cdddf6;border-radius:12px;box-shadow:0 4px 16px #16347908}.grid a:hover{border-color:#466bb8}.grid b{display:block;font-size:19px}.grid em{font-style:normal;color:#506286;font-size:14px}
+input{width:90px;padding:8px;font:inherit;border:1px solid #b2c7ed;border-radius:6px}output{font-weight:bold;color:#5637a1}footer{padding:0 0 40px;text-align:center}
+@media(max-width:700px){.grid{grid-template-columns:1fr;gap:8px}.grid a{padding:12px}header svg{opacity:.15}main,nav>div{padding:0 12px}nav>div{gap:15px}td,th{padding:8px 4px;font-size:14px}}
+@media print{nav,.grid,footer,header svg{display:none}header,body{background:white;color:black}section{break-inside:avoid}header p,header small{color:black}}
+.demo{display:flex;align-items:center;gap:10px 18px;flex-wrap:wrap;padding:16px;margin-bottom:14px;background:#f2f5ff;border-radius:12px}.demo label{cursor:pointer}.demo input[type=checkbox]{width:16px;height:16px;accent-color:#2852a2}.demo output{flex-basis:100%}a:focus-visible{outline:2px solid #916510}input[type=number]{width:135px}</style></head><body id="top"><header><div>
+<svg viewBox="-160 -160 320 320" aria-hidden="true" stroke="#f4deab" fill="none">
+<circle r="121"/><circle r="113"/><circle r="75"/><path d="M0-148 19-19 148 0 19 19 0 148 -19 19 -148 0 -19-19Z"/><path d="M0-108 108 0 0 108 -108 0Z" transform="rotate(45)"/><circle r="9" fill="#f4deab"/></svg>
+<small>FGO　羁绊规划器　/　Windows · main · 2026.12.14</small><h1>从选人到周回</h1><p>选一支队伍，算清还要刷几场，再安排中途换人。</p></div></header>
+<nav><div><a href="#start">账号准备</a><a href="#auto">自动组队</a><a href="#party">羁绊计算器</a><a href="#long">终章规划</a><a href="#save">保存与载入</a></div></nav>
+<main><div class="grid">
+<a href="#auto"><em>还没决定带谁？</em><b>自动组队 →</b>找单场理论羁绊高的阵容</a>
+<a href="#party"><em>还差几场升绊？</em><b>羁绊计算器 →</b>按当前进度计算场次和 AP</a>
+<a href="#long"><em>打算连续刷 100 场？</em><b>终章规划 →</b>安排换队时机，减少溢出</a></div>
+<section id="start"><h2>第一次使用</h2><p>从私有仓库的 Releases 下载 Windows x64 压缩包，完整解压到可写目录，双击「启动羁绊规划器.exe」。已有账号数据时，先关闭旧程序并备份 bond-planner.sqlite3。</p>
+<ol><li>在「用户账号」选好区服和账号，导入自己的统计文件。只想熟悉操作时可用测试账号。</li><li>打开「账号从者」检查进度。金色表示已达当前上限，红色表示满绊。羁绊未到 10 级时，距离按升至 10 级显示。</li><li>在「账号从者 → 冠位管理」核对各职阶的名单，再回自动组队选择战斗模式。助战是否为冠位在战斗设置中确认。</li></ol></section>
+<section id="auto"><h2><span>01</span>自动组队</h2><p>适合已经确定关卡，希望用剩余位置尽量多拿羁绊的情况。</p>
+<ol><li>在「用户账号」选择账号，检查区服和导入时间。切换到「自动组队」，选择普通战、冠位战或终章，核对基础羁绊和 COST 上限。</li>
+<li>把必须上场的从者放入「必选从者」。如果还要求站位或礼装，使用「锁定编队位置」。在六张位置卡上直接勾选「助战」，改勾另一格即可换位。助战礼装也能固定，不占自出 COST。多选从者时点击头像选定，关闭窗口即保留选择；需要指定灵基时，在点选时选择。</li>
+<li>选择「收益优先」或「多样性优先」，点击「开始求解」。搜索预算可选极速 1 秒、标准 5 秒、精确 15 秒、深度 60 秒。建议先用标准。想看差别更大的阵容时，可在多样性优先下设置允许损失和至少更换人数。</li>
+<li>查看最多五支推荐队伍。「得分最优」表示最高分已经证明；「首选」表示本轮找到的最佳方案。展开「可替换」查看人选和单独替换后的全队 COST。点击「套用并计算场次」进入羁绊计算器。</li></ol>
+<aside><b>单场评分怎么算？</b><br>未满的从者按完整理论收益计分，已满的从者自身收益计零。前排和助战站位加成自动计入。若某人本场就会到达上限，实际入账可能低于推荐分数。</aside>
+<h3>试算 · 两个位置都能换，为什么一起换会超预算？</h3>
+<p>原队 COST 99，上限 116。两个位置原来各占 4 COST。勾选下方候选，看看预算如何变化。</p>
+<div class="demo"><label><input type="checkbox" value="12"> 位置一换成弗拉德三世（16）</label><label><input type="checkbox" value="8"> 位置二换成茨木童子（12）</label><output id="cost" aria-live="polite"></output></div>
+<p>两人一起换会达到 119。想固定多人时，把他们列为必选再求解，同时检查礼装、冠位和站位。</p>
+<h3>三种战斗模式</h3><table><tr><th>模式</th><th>额外礼装</th></tr><tr><td>普通战</td><td>只使用普通礼装槽。</td></tr><tr><td>冠位战</td><td>按关卡职阶组限制入场。自出冠位额外携带一张零 COST 羁绊礼装，核对冠位标记是否与账号名单一致。</td></tr><tr><td>终章</td><td>每位实际上场的自出冠位从者增加一个零 COST 羁绊礼装槽。按助战情况设置「助战冠位」。</td></tr></table>
+<p style="margin-top:16px">终章默认基础羁绊为 5,436。冠位管理中，常规七职阶各一位，Extra 国服两位、日服四位，职阶不能重复。终章玛修固定为五星、COST 16，自出时全队羁绊加成 20%，助战玛修不提供该被动。</p></section>
+<aside>冠位名单在「账号从者 → 冠位管理」中设置。冠位战的常规七职阶各自独立，Extra Ⅰ 包括裁定者、复仇者、月之癌、盾阶，Extra Ⅱ 包括他人格、降临者、伪装者、兽阶。</aside><section id="party"><h2><span>02</span>羁绊计算器</h2><p>适合已有一支队伍，想确认实际能拿多少羁绊、距离目标还要多少场。</p>
+<ol><li>套用推荐队伍，或手动选择六个位置的从者、灵基、助战和礼装。非羁绊基础礼装可选「占位礼装」，填入对应 COST。</li><li>查看「单场理论」「实际入账」「未入账」。为想培养的自出从者设置「目标羁绊」。</li><li>核对关卡基础羁绊和每场 AP，点击「计算羁绊与场次」。在「结算与阶段计划」中查看各阶段的场次和到达目标的时间点。</li><li>需要下次继续查看时，在结果下方填写计划名称，点击「保存到本机」。</li></ol>
+<aside><b>举例</b><br>从者距离当前上限只差 300 点，本场理论获得 1,200 点。若不解锁更高上限，实际入账 300 点，未入账 900 点。若还要继续刷，可以在终章规划里安排换人。</aside></section>
+<section id="long"><h2><span>03</span>终章规划</h2>
+<p>终章规划仅用于终章，每场消耗 27 AP。在规划总览设置目标场次和羁绊目标，从左侧选择关卡后添加编队模板。在自动组队或羁绊计算器选择终章模式后，点击「加入终章队列」，选择已开启的关卡。当前阵容会追加到手动队列末尾，默认刷到首个节点。需要调整场次或顺序时，打开「终章规划 → 手动队列 → 规划总览」。</p>
+<table><tr><th>规划方式</th><th>怎么用</th></tr>
+<tr><td>手动队列</td><td>添加队伍，选择上场顺序和场次。填 0 表示刷到第一次触顶、达标或获得羁绊 15 加成。指定场次是上限，队员无法继续时会提前换队。</td></tr>
+<tr><td>自动规划</td><td>按关卡添加一个或多个模板，填入每队必选从者、站位和礼装限制。收益优先会比较可用队伍，尽量保留原队员会优先尝试局部换人。</td></tr></table>
+<h3>终章关卡</h3><p>关卡按狂、枪、弓、术、伪装者、剑、杀、骑排列。默认开启七个常规职阶本。第一次关闭其中四个时自动开启伪装者本，之后可以自行开关。关闭会保留模板，规划只使用当前开启的本。必选从者无法继续时，对应模板停用。</p>
+<h3>目标和梦火</h3><p>国服终章规划最高到羁绊 15，只使用普通梦火。目标列表可超过五人。勾选「仅从目标名单补位」时，必选从者照常上场。目标等级高于当前已解锁上限，表示允许为该从者使用梦火。未许可就不会消耗。按原计划推演时，缺少的道具会标在需要解锁的阶段。</p>
+<aside>例如，库存有 5 个梦火，6 名从者都要解锁。手动队列按出场顺序使用，自动规划会比较可行队伍。若预计中途能补齐，选择「按原计划 · 标出缺口」。</aside>
+<h3>试算 · 终章需要多少 AP？</h3>
+<div class="demo"><label>计划场次 <input type="number" id="runs" min="1" max="1000000" value="100"></label><output id="ap" aria-live="polite"></output></div>
+<p>例如计划刷 100 场，必选从者只能再刷 40 场。若不允许解锁，该模板在触顶后停用。希望继续刷时，可提前为同一关卡添加另一组必选从者，或在目标中许可解锁。补位从者触顶时，自动规划会先检查可用替换人选。</p>
+<h3>看懂结果</h3><p>各队共用同一份模拟进度。触顶当场只计实际入账。自动规划在时间预算内按阶段选队，可能还有更优方案。若没有完成全部场次，请查看剩余场次和原因。点击「转为手动队列」，可逐段调整阵容和场次，再保存固定路线。套用阶段阵容到羁绊计算器后，按账号原始进度重新计算。模拟不会写回账号。</p></section>
+<section id="save"><h2><span>04</span>保存与载入</h2><table><tr><th>入口</th><th>保存内容和用法</th></tr>
+<tr><td>自动组队 · 保存预设</td><td>保留组队限制、锁位和关卡等设置。编辑终章模板时可载入同模式的预设。</td></tr>
+<tr><td>羁绊计算器 · 保存到本机</td><td>保存队伍、计算条件和结果。已保存队伍计划关联当时的账号快照。</td></tr>
+<tr><td>终章规划 · 保存方案</td><td>保存目标、关卡开关、队列和模板。载入后按当前快照重新推演。</td></tr></table></section>
+<footer><a href="最优组队算法技术报告.html">查看算法与评分示例</a>　·　<a href="#top">返回顶部 ↑</a></footer></main><script>
+const checks=document.querySelectorAll('.demo input[type=checkbox]');
+const runs=document.getElementById('runs');
+function update(){
+ const cost=99+Array.from(checks).reduce((sum,c)=>sum+(c.checked?Number(c.value):0),0);
+ const out=document.getElementById('cost');
+ out.value='COST '+cost+' / 116　'+(cost>116?'超出 '+(cost-116):'剩余 '+(116-cost));
+ out.style.color=cost>116?'#b32335':'#12614b';
+ document.getElementById('ap').value=runs.value && runs.validity.valid ? (27*Number(runs.value)).toLocaleString('zh-CN')+' AP':'请输入 1 至 1,000,000 的整数';
+}
+document.addEventListener('input',update);update();
+</script></body></html>

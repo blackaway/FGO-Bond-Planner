@@ -547,10 +547,10 @@
 
 <header class="hero">
   <div class="hero-inner">
-    <div class="hero-kicker">FGO 羁绊规划器 · 算法架构与原理说明</div>
+    <div class="hero-kicker">FGO 羁绊规划器 · Windows · main 分支 · 2026.12.14</div>
     <h1>最优羁绊组队算法技术报告</h1>
     <p>
-      本报告聚焦于「自动组队」的核心求解逻辑：如何在 COST 预算、前后排站位、礼装特性条件、羁绊 15 全队加成与冠位战规则的共同约束下，
+      本报告聚焦于「自动组队」的核心求解逻辑：如何在 COST 预算、前后排站位、礼装特性条件、羁绊 15 全队加成、冠位战和终章规则的共同约束下，
       高效求解并验证单场理论羁绊收益最高的编队方案。正文以图解与精简算例阐明核心思想，完整数学公式与源码细节收纳于各节折叠区中。
     </p>
     <div class="hero-guide">
@@ -558,7 +558,7 @@
       <span class="guide-pill">② 问题解耦思路</span>
       <span class="guide-pill">③ 精简算例分步演示</span>
       <span class="guide-pill">④ 三层求解器协作与最优性证明</span>
-      <span class="guide-pill">⑤ 常见问题说明</span>
+<a class="guide-pill" style="color:inherit" href="羁绊规划器使用指南.html">玩家使用指南 ↗</a>
     </div>
   </div>
 </header>
@@ -592,7 +592,7 @@
       </p>
       <p>
         更核心的难点在于<strong>收益的相互依赖性</strong>，无法将「选从者」与「选礼装」割裂为两个独立步骤：
-        佩戴「善特性 +15%」礼装会提高所有善属性从者的单场收益；编入一位羁绊 15 从者会为全队提供 +25% 加成；前排站位会为对应从者提供 +20% 基础加成。
+        佩戴「善特性 +15%」礼装会提高所有善属性从者的单场收益；启用队伍加成后，每编入一位自出羁绊 15 从者会为全队提供 +25% 加成；前排站位会为对应从者提供 +20% 基础加成。
         因此，算法必须在统一的 COST 预算下联合优化整套编队。
       </p>
     </section>
@@ -604,7 +604,7 @@
         <h2>核心思路：固定全队光环，将联动问题解耦</h2>
       </div>
       <div class="tldr">
-        <strong>核心要点：</strong>礼装数量远少于从者数量。只要先在外层固定「自出与助战礼装组合」以及「队内 15 绊人数」，每位从者的单场收益就会变为彼此独立的常数，从而转化为标准背包问题。
+<strong>核心要点</strong>　对全队生效的礼装，先固定自出与助战礼装、站位和全队加成，再按每种灵基计算前后排收益。装备者有特殊要求时，改用完整规则逐队评分。
       </div>
 
       <div class="diagram-box">
@@ -625,7 +625,7 @@
           <rect x="168" y="64" width="96" height="40" rx="8" fill="#ffffff" stroke="#d98c96"/>
           <text x="216" y="89" text-anchor="middle" font-size="13" font-weight="700" fill="#15253e">礼装组合</text>
           <rect x="30" y="152" width="96" height="40" rx="8" fill="#ffffff" stroke="#d98c96"/>
-          <text x="78" y="177" text-anchor="middle" font-size="13" font-weight="700" fill="#15253e">15 绊人数</text>
+          <text x="78" y="177" text-anchor="middle" font-size="13" font-weight="700" fill="#15253e">全队加成</text>
           <rect x="168" y="152" width="96" height="40" rx="8" fill="#ffffff" stroke="#d98c96"/>
           <text x="216" y="177" text-anchor="middle" font-size="13" font-weight="700" fill="#15253e">前后排站位</text>
           <!-- Tangled arrows -->
@@ -639,7 +639,7 @@
           <path d="M298 120 L432 120" stroke="#1f54a3" stroke-width="3" marker-end="url(#arr-blue)"/>
           <rect x="302" y="68" width="126" height="42" rx="8" fill="#1f54a3"/>
           <text x="365" y="86" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">外层固定礼装组合</text>
-          <text x="365" y="102" text-anchor="middle" font-size="11.5" fill="#fde8a6">+ 枚举 k 位 15 绊</text>
+          <text x="365" y="102" text-anchor="middle" font-size="11.5" fill="#fde8a6">+ 枚举全队加成</text>
           <text x="365" y="144" text-anchor="middle" font-size="12" font-weight="700" fill="#1f54a3">收益解耦</text>
 
           <!-- Right Box: Independent -->
@@ -674,9 +674,9 @@
       <details class="pro-fold">
         <summary>展开查看源码与数学细节（bond_knapsack.py）</summary>
         <ul>
-          <li>外层枚举自出礼装组合 <code>own</code>、助战礼装组合 <code>support_combo</code> 以及队内 15 绊人数 <code>target_providers</code>。</li>
-          <li>内层使用四维状态动态规划 <code>dp[(spent_cost, n_front, n_back, n_providers)] = (max_score, selected)</code>，对每位从者做 0/1 决策（不选 / 放前排 / 放后排），超预算 <code>budget</code> 直接丢弃。</li>
-          <li>通过 <code>seed_portfolios()</code> 先按单卡潜力挑出 12 组高分种子组合率先执行 DP，快速抬高前 5 名门槛分数，放大后续剪枝威力。</li>
+<li>外层枚举自出与助战礼装组合。<code>target_providers</code> 是可达到的全队加成千分值，含启用的羁绊 15 加成及自出终章玛修的被动。</li>
+<li>内层把已用 COST、前排人数、后排人数、冠位免费槽数、全队加成打包成整数。每个状态最多留五条路径，最终沿前驱还原具体从者和灵基。</li>
+<li>先按潜力选择种子组合。助战前后排分支共享候选顺序和部分礼装计算结果，各自根据站位重新评分。固定非羁绊礼装会占用普通槽，并扣除相应的自出预算。</li>
         </ul>
       </details>
     </section>
@@ -688,7 +688,7 @@
         <h2>精简算例：分步演示最优编队的求解过程</h2>
       </div>
       <div class="tldr">
-        <strong>核心要点：</strong>以下通过一个精简场景（<strong>总 COST 上限 44，自出 3 人 + 最多 2 张自出礼装 + 助战午茶 +15%，基础羁绊 2,000</strong>），直观展示剪枝、解耦、背包规划与最优性判定的完整流程。
+<strong>教学算例</strong>　普通战，基础羁绊 2,000，COST 上限 44。自出一前两后，助战在后排携带午茶，另可选两张自出礼装。六位候选均未触顶，不含全队被动。名称、特性和价格仅用于演示。此例只求第一名。
       </div>
 
       <div class="walkthrough">
@@ -733,7 +733,7 @@
         <h2>三层求解器的协作与调度流程</h2>
       </div>
       <div class="tldr">
-        <strong>核心要点：</strong>常规场景优先由「分组背包 DP」快速完成精确求解；当存在固定非羁绊礼装或超出步数预算时，先由「束搜索」生成高质量初始解，再交由整数规划求解器「CP-SAT」完成全局寻优与上界验证。
+<strong>搜索调度</strong>　支持分组背包的场景先用动态规划。若尚未完成或遇到特殊装备条件，束搜索保留一批高分候选，再尝试换人和换礼装。剩余时间及模型条件允许时，CP-SAT 继续寻找更好的组合并验证上界。
       </div>
 
       <div class="diagram-box">
@@ -755,22 +755,22 @@
           <!-- Decision -->
           <path d="M142 127 L186 127" stroke="#1f54a3" stroke-width="2" marker-end="url(#arr-b2)"/>
           <polygon points="248,76 310,127 248,178 186,127" fill="#fef8e7" stroke="#d49617" stroke-width="1.8"/>
-          <text x="248" y="122" text-anchor="middle" font-size="12" font-weight="700" fill="#5c3f04">是否无固定</text>
-          <text x="248" y="139" text-anchor="middle" font-size="12" font-weight="700" fill="#5c3f04">非羁绊礼装？</text>
+          <text x="248" y="122" text-anchor="middle" font-size="12" font-weight="700" fill="#5c3f04">能否使用</text>
+          <text x="248" y="139" text-anchor="middle" font-size="12" font-weight="700" fill="#5c3f04">分组背包？</text>
 
           <!-- Branch A: Knapsack -->
           <path d="M248 76 L248 48 L354 48" fill="none" stroke="#1f54a3" stroke-width="2" marker-end="url(#arr-b2)"/>
           <text x="288" y="40" font-size="11.5" font-weight="700" fill="#177d59">是（常规场景）</text>
           <rect x="356" y="16" width="194" height="64" rx="10" fill="#eaf8f2" stroke="#177d59" stroke-width="1.8"/>
           <text x="453" y="42" text-anchor="middle" font-size="13.5" font-weight="800" fill="#136346">策略 A：分组背包 DP</text>
-          <text x="453" y="62" text-anchor="middle" font-size="11.5" fill="#334a6b">预算 18 万步 · 四类剪枝</text>
+          <text x="453" y="62" text-anchor="middle" font-size="11.5" fill="#334a6b">限时枚举 · 多级剪枝</text>
 
           <!-- Branch B: Beam -->
           <path d="M248 178 L248 212 L354 212" fill="none" stroke="#1f54a3" stroke-width="2" marker-end="url(#arr-b2)"/>
-          <text x="288" y="204" font-size="11.5" font-weight="700" fill="#a6720c">否（含固定礼装等）</text>
+          <text x="288" y="204" font-size="11.5" font-weight="700" fill="#a6720c">否（特殊效果等）</text>
           <rect x="356" y="180" width="194" height="64" rx="10" fill="#fef8e7" stroke="#d49617" stroke-width="1.8"/>
           <text x="453" y="206" text-anchor="middle" font-size="13.5" font-weight="800" fill="#7c5406">策略 B：束搜索回退</text>
-          <text x="453" y="226" text-anchor="middle" font-size="11.5" fill="#334a6b">宽度 32 · 生成高质量初始解</text>
+          <text x="453" y="226" text-anchor="middle" font-size="11.5" fill="#334a6b">动态束宽 · 局部换人换装</text>
 
           <!-- Knapsack verified direct to Output -->
           <path d="M550 48 L674 48 L674 96" fill="none" stroke="#177d59" stroke-width="2.2" marker-end="url(#arr-g2)"/>
@@ -778,11 +778,11 @@
 
           <!-- Knapsack timeout or Beam -> CP-SAT -->
           <path d="M453 80 L453 114" fill="none" stroke="#1f54a3" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#arr-b2)"/>
-          <text x="504" y="103" font-size="11" fill="#5d728f">超出步数预算</text>
+          <text x="504" y="103" font-size="11" fill="#5d728f">尚未证明最优</text>
 
           <rect x="356" y="116" width="194" height="50" rx="10" fill="#e7f0fd" stroke="#1f54a3" stroke-width="1.8"/>
           <text x="453" y="138" text-anchor="middle" font-size="13" font-weight="800" fill="#102b59">策略 C：CP-SAT 求解器</text>
-          <text x="453" y="155" text-anchor="middle" font-size="11" fill="#334a6b">8 线程并行 · 热启动与定界</text>
+          <text x="453" y="155" text-anchor="middle" font-size="11" fill="#334a6b">按剩余时间调度 · 热启动与定界</text>
 
           <path d="M453 180 L453 168" fill="none" stroke="#1f54a3" stroke-width="1.8" marker-end="url(#arr-b2)"/>
           <path d="M550 141 L612 141" fill="none" stroke="#1f54a3" stroke-width="2" marker-end="url(#arr-b2)"/>
@@ -797,12 +797,20 @@
       </div>
 
       <div class="grand-box">
-        <h4>冠位战（Grand Battle）的 COST 抵扣建模</h4>
+<h3>冠位战和终章如何分配免费槽？</h3>
         <p>
-          开启冠位战后，允许 1 位自出从者佩戴第 2 张<strong>不计入自出 COST 的羁绊礼装</strong>，且助战可携带 2 张不同满破礼装。
-          求解器无需改变主框架：在背包 DP 中计算礼装总 COST 时，自动抵扣已选礼装中 COST 最高的一张；在 CP-SAT 中则通过互斥布尔变量将最贵礼装分配至免费槽位，确保最优解充分利用该规则。
+冠位战按账号登记的自出冠位分配，最多一个免费槽。终章按实际入队的自出冠位数量分配，每人最多一张额外羁绊礼装。助战单独处理，不计入自出 COST。
+在礼装可自由分配时，优先把高 COST 礼装放进免费槽。终章玛修固定五星、COST 16，自出时全队 +20%，助战无此被动。
         </p>
       </div>
+<div class="grand-box"><h3>从预计算到最终复核</h3>
+<ol><li><b>预计算。</b>按区服与游戏资料生成灵基、有效特性和礼装命中表。组队时再结合账号解锁进度，合并当前可用礼装下表现相同的候选。</li>
+<li><b>剪枝。</b>收益优先已有五个不同候选后，先估计备选组合的乐观上界。Windows x64 可用 C++ 批量计算，缺少 DLL 时使用 Python 位集合。只有上界严格低于门槛才在这里跳过。多样性优先另需考虑成员差异。</li>
+<li><b>复核。</b>搜索时用整数矩阵快速评分，特殊效果回退到完整计算。入选队伍再按完整规则核对总分，逐张移除礼装计算贡献。</li>
+<li><b>复用。</b>桌面端在内存中保留最近 12 组符合缓存条件的结果。相同请求可直接复用。仅调整预算、COST 或排除从者时，历史阵容须重新检查资格和评分。退出后缓存清空。</li></ol></div>
+<div class="grand-box"><h3>国服快照实测 · 336 位从者，COST 116</h3>
+<p>标准 5 秒，首次请求。普通战基础 855，最高 9,519，耗时 1.86 秒。狂阶冠位战基础 4,748，最高 52,979，耗时 0.69 秒。两者均证明了最高分。</p>
+<p>终章基础 5,436，耗时 5.16 秒，可行解 67,007，上界 83,712。差值 16,705 是尚未排除的最大改善空间，无法据此认定还有 16,705 点可拿。单机单轮结果仅作参考。</p></div>
     </section>
 
     <!-- 5. How CP-SAT Proves Optimality -->
@@ -858,7 +866,7 @@
           <text x="695" y="94" text-anchor="middle" font-size="12.5" font-weight="800" fill="#6b4905">上下界重合</text>
           <text x="695" y="112" text-anchor="middle" font-size="11.5" fill="#6b4905">证明最优 (optimal)</text>
         </svg>
-        <div class="diagram-caption">图 3：即便在限时内（10s / 30s）未完全重合，上下界差值（Gap）仍可精确量化当前解与理论极限的最大可能差距</div>
+        <div class="diagram-caption">图 3：即便在限时内未完全重合，上下界差值（Gap）仍可精确量化当前解与理论极限的最大可能差距</div>
       </div>
 
       <details class="pro-fold">
@@ -867,11 +875,11 @@
           目标函数：maximize  total × (budget + 1) - cost  // 字典序：总分优先，同分下总 COST 最小<br>
           向下取整：1000 × (gross - flat) ≤ raw × (1000 + rate)<br>
           封顶约束：gross - flat ≤ 6 × raw                 // 对应总百分比加成最高 +500%<br>
-          免费槽位：free_ce ≤ own_ce,  Σ free_ce ≤ 1       // 冠位战自动抵扣最贵自出礼装
+免费槽位：冠位战最多 1 个，终章不超过实际入队的自出冠位人数。
         </div>
         <ul>
           <li><strong>同轮廓聚合</strong>：将 <code>(raw, max_score, event_rate, event_flat, rates, flats)</code> 相同的未触顶从者归为一组，减少整数变量数量与分支规模。</li>
-          <li><strong>热启动加速</strong>：将背包或束搜索得到的最优解通过 <code>add_hint</code> 与 <code>total &gt;= baseline</code> 传入 CP-SAT，在较高下界的基础上启动 8 线程并行求解。</li>
+          <li><strong>热启动加速</strong>：将背包或束搜索得到的最优解通过 <code>add_hint</code> 与 <code>total &gt;= baseline</code> 传入 CP-SAT，在较高下界的基础上启动求解。剩余不足 0.35 秒时最多用 2 个工作线程，否则最多用 8 个，均受 CPU 数量限制。</li>
         </ul>
       </details>
     </section>
@@ -915,6 +923,7 @@
           <label><input type="checkbox" id="sb-front" checked> 位于前排 (+20%)</label>
           <label><input type="checkbox" id="sb-sup-front" checked> 助战位于前排 (+4%)</label>
           <label><input type="checkbox" id="sb-flat"> 携带英灵肖像 (+50 固定点)</label>
+          <label><input type="checkbox" id="sb-mash"> 终章自出玛修 (+20%)</label>
           <label><input type="checkbox" id="sb-capped"> 已达当前羁绊上限（如手动放行的 15/15 拐）</label>
         </div>
         <div class="sb-pipeline" id="sb-out"></div>
@@ -926,10 +935,10 @@
           B_pos       = floor( base × (1000 + position) / 1000 )<br>
           B_rate      = floor( B_pos × (1000 + min(rate, 5000)) / 1000 )<br>
           theoretical = ( B_rate + flat ) × multiplier<br>
-          effective   = theoretical if (credited &gt; 0) else 0
+          score = 0 if already_at_cap else theoretical
         </div>
         <ul>
-          <li><strong>对称去重（<code>team_signature</code>）</strong>：前排 1、2 号位互换或把一张普通 5% 礼装换成另一张同 COST 的普通 5% 礼装，都会被识别为同一方案，确保 Top 5 真正有区分度。</li>
+<li><strong>等价与替换。</strong>先评分，再合并仅换位或同礼装、同收益角色的重复结果。可替换名单按单人试换复核各成员得分和总 COST。两位候选各自可换，不保证同时可换。</li>
           <li><strong>礼装贡献归因</strong>：为了精准算出每张礼装到底帮队伍多赚了多少点（考虑取整与 +500% 封顶），程序会逐张「临时卸下该礼装重算一次」，用前后差值作为该礼装的真实贡献明细。</li>
         </ul>
       </details>
@@ -945,29 +954,29 @@
         <details class="faq-item" open>
           <summary>Q1：为什么推荐结果中经常出现低星从者或 0 COST 玛修？</summary>
           <p>
-            高加成羁绊礼装（如 +15% / +20% 特性礼装）通常消耗 9 ~ 12 COST，且加成作用于全队所有自出从者。
-            用 0 COST 玛修或 1 COST 阿拉什替代一名 16 COST 五星从者，节省出的 15 COST 可以用来多携带一张高阶全队礼装，从而使全队总收益高于单纯堆叠高星从者。
+            高加成羁绊礼装（如 +15% / +20% 特性礼装）通常消耗 9 ~ 12 COST，加成只作用于满足条件的自出从者。
+普通战可用四星玛修（COST 0）腾出礼装预算。终章必须按五星玛修（COST 16）重新计算。
           </p>
         </details>
         <details class="faq-item">
-          <summary>Q2：为什么有时不到 1 秒即可出结果，有时需要约 10 秒？</summary>
+<summary>Q2　为什么相同限制有时很快返回？</summary>
           <p>
-            当候选礼装较少，或限定了职阶与必选从者时，<strong>策略 A（分组背包 DP）</strong>可在 18 万步预算内完成全部遍历并直接证明最优，通常耗时不到 1 秒；
-            当全职阶开放且可选礼装较多时，背包会触及步数预算，自动交由<strong>策略 C（CP-SAT）</strong>进行限时 10 秒的并行精确求解与上界证明。
+小候选池可能提前完成搜索。重复请求也可能命中结果缓存，此时详情中的耗时来自首次求解。
+搜索预算限制主要搜索过程，整理明细和替换名单仍需时间。
           </p>
         </details>
         <details class="faq-item">
-          <summary>Q3：勾选「延长最优验证」具体会改变什么？</summary>
+<summary>Q3　「精确」是否保证最优？</summary>
           <p>
-            勾选后会执行两项增强：一是将 CP-SAT 的求解时限由 <strong>10 秒延长至 30 秒</strong>，给予上下界更充分的收敛时间；
-            二是在存在固定非羁绊礼装（无法启用背包 DP）时，追加一次上限为 <strong>12 万次评估</strong>的深度优先搜索补全。
+极速 1 秒、标准 5 秒、精确 15 秒和深度 60 秒分别指定搜索预算。
+「得分最优」表示最高分已证明；「首选」表示本轮找到的最佳可行解。证明第一名不代表其余四个名次已逐一证明。
           </p>
         </details>
         <details class="faq-item">
           <summary>Q4：从者距离下一级仅剩少量点数时，为何规划阶段不按剩余空间截断？</summary>
           <p>
             在组队优化阶段，算法仅区分从者「是否已触顶」：已触顶者默认排除（若手动允许上场则个人收益记为 0），未触顶者一律按完整单场理论收益评分。
-            距离下一级所需的剩余点数与预计场次会在结果卡片中单独展示，便于玩家参考决策，而不干扰最优编队的理论排序。
+终章规划另外维护每位从者的剩余空间、梦火许可及必选需求。自动规划按事件节点比较可用队伍、尝试联合换人并复算 COST，不能把单场最优当成整段周回的最优保证。
           </p>
         </details>
       </div>
@@ -977,7 +986,7 @@
 </div>
 
 <footer>
-  FGO 羁绊规划器 · 最优组队算法图解报告（对应源码：<code>bond_recommend.py</code> · <code>bond_knapsack.py</code> · <code>bond_exact.py</code> · <code>bond_planner.py</code>）
+<a href="羁绊规划器使用指南.html">查看玩家指南</a> · 源码位于 backend/ 下的 bond_recommend.py、bond_knapsack.py、bond_exact.py、bond_native.cpp 和 bond_queue.py
 </footer>
 
 <script>
@@ -986,7 +995,7 @@
   const wtSteps = [
     {
       title: '第 1 步：求解前预先剪枝，排除被严格支配的礼装组合',
-      desc: '本关基础羁绊为 2,000。在进入从者选择之前，剪枝规则即可排除两类无效组合：① 同为 9 COST 的无条件 +5% 礼装严格弱于无条件 +10% 礼装，因此不会跳过 +10% 而仅选 +5%；② 英灵肖像（固定 +50 点）在 2,000 基础羁绊下收益低于 +5%（+100 点），对应组合被严格支配。',
+      desc: '同价无条件礼装先取 +10% 再取 +5%。本例固定点礼装与较强百分比礼装同价，且所有成员都能获得百分比收益。这里只展示四个代表组合。',
       html: `
         <div class="mini-grid">
           <div class="mini-card win">
@@ -1005,9 +1014,9 @@
             <p style="margin:6px 0 0;font-size:12.5px;">同质序链剪枝：同为 9C，不会跳过 +10% 单独选用 +5%。</p>
           </div>
           <div class="mini-card cut">
-            <b>组合 4：无条件 +10% (9C) + 英灵肖像 +50点 (5C)</b>
+            <b>组合 4：无条件 +10% (9C) + 英灵肖像 +50点 (9C)</b>
             <span class="badge badge-red">已剪枝</span>
-            <p style="margin:6px 0 0;font-size:12.5px;">支配组合剪枝：基础 2,000 下，固定 +50 点收益严格低于百分比礼装。</p>
+在本例中，+5% 至少增加 100 点，替换同价 +50 点礼装不会增加 COST。
           </div>
         </div>
       `
@@ -1021,7 +1030,7 @@
             <tr><th>候选从者</th><th>COST</th><th>是否命中「善」</th><th>前排收益 (+20%)</th><th>后排收益</th></tr>
           </thead>
           <tbody>
-            <tr><td>阿尔托莉雅·卡斯特（15 绊）</td><td class="num">16</td><td><span class="badge badge-green">命中 +15%</span></td><td class="num">+3,720</td><td class="num">+3,100</td></tr>
+            <tr><td>阿尔托莉雅·卡斯特</td><td class="num">16</td><td><span class="badge badge-green">命中 +15%</span></td><td class="num">+3,360</td><td class="num">+2,800</td></tr>
             <tr><td>库库尔坎</td><td class="num">16</td><td><span class="badge badge-green">命中 +15%</span></td><td class="num">+3,360</td><td class="num">+2,800</td></tr>
             <tr><td>摩根</td><td class="num">16</td><td>未命中</td><td class="num">+3,000</td><td class="num">+2,500</td></tr>
             <tr><td>玛修·基列莱特</td><td class="num">0</td><td><span class="badge badge-green">命中 +15%</span></td><td class="num">+3,360</td><td class="num">+2,800</td></tr>
@@ -1033,43 +1042,43 @@
     },
     {
       title: '第 3 步：在剩余 23 COST 预算内执行分组背包 DP',
-      desc: '问题转化为标准预算约束优化：在不超过 23 COST 的前提下选出 1 位前排与 2 位后排，使总收益最大化。DP 遍历后得到该礼装组合下的最优阵容（兼顾 15 绊全队 +25% 光环与全员命中善特性礼装）：',
+      desc: '三位命中条件的从者即可达到上界。前排 2,400 × 1.4 = 3,360，后排各 2,000 × 1.4 = 2,800。以下展示其中一组同分解。',
       html: `
         <div class="mini-grid mini-grid-3">
           <div class="mini-card pick">
             <small style="color:#a6720c;font-weight:700;">前排 1 号位 · 16 COST</small><br>
             <b>阿尔托莉雅·卡斯特</b>
-            <div style="margin-top:6px;font-weight:800;color:#177d59;font-size:15px;">+3,960 <small style="font-weight:600;color:#5d728f;">(含 15 绊 +25%)</small></div>
+            <div style="margin-top:6px;font-weight:800;color:#177d59;font-size:15px;">+3,360 <small style="font-weight:600;color:#5d728f;">(总加成 +40%)</small></div>
           </div>
           <div class="mini-card pick">
             <small style="color:#1f54a3;font-weight:700;">后排 4 号位 · 0 COST</small><br>
             <b>玛修·基列莱特</b>
-            <div style="margin-top:6px;font-weight:800;color:#177d59;font-size:15px;">+3,300 <small style="font-weight:600;color:#5d728f;">(善 +15% &amp; 15 绊光环)</small></div>
+            <div style="margin-top:6px;font-weight:800;color:#177d59;font-size:15px;">+2,800 <small style="font-weight:600;color:#5d728f;">(总加成 +40%)</small></div>
           </div>
           <div class="mini-card pick">
             <small style="color:#1f54a3;font-weight:700;">后排 5 号位 · 1 COST</small><br>
             <b>阿拉什</b>
-            <div style="margin-top:6px;font-weight:800;color:#177d59;font-size:15px;">+3,300 <small style="font-weight:600;color:#5d728f;">(善 +15% &amp; 15 绊光环)</small></div>
+            <div style="margin-top:6px;font-weight:800;color:#177d59;font-size:15px;">+2,800 <small style="font-weight:600;color:#5d728f;">(总加成 +40%)</small></div>
           </div>
         </div>
         <div style="margin-top:12px;padding:10px 14px;border-radius:8px;background:#eaf8f2;border:1px solid #9cd6c0;font-size:13.5px;color:#136346;font-weight:700;">
-          当前最优可行解：总收益 10,560 羁绊 · 自出总 COST 38 / 44（礼装 21 + 从者 17）
+          当前最优可行解：总收益 8,960 羁绊 · 自出总 COST 38 / 44（礼装 21 + 从者 17）
         </div>
       `
     },
     {
       title: '第 4 步：评估下一礼装组合前，先计算松弛上界进行剪枝',
-      desc: '切换到「组合 2：无条件 +10% + 无条件 +5% + 助战午茶 +15%」。算法在运行 DP 前先忽略 COST 限制，直接将最高收益的前 3 位从者相加，得到理论松弛上界 9,900 分——该值已低于当前最优解 10,560 分，因此整组直接剪枝，无需执行背包计算。',
+      desc: '组合 2 的总加成为 30%。即使不限制 COST，得分也不超过 (2,400 + 2,000 + 2,000) × 1.3 = 8,320，低于已找到的 8,960。',
       html: `
         <div class="mini-grid">
           <div class="mini-card win">
             <b>当前最优可行解（组合 1）</b>
-            <span class="badge badge-green">10,560 分</span>
+            <span class="badge badge-green">8,960 分</span>
             <p style="margin:6px 0 0;font-size:12.5px;">已验证满足全部 COST 与站位约束的合法方案。</p>
           </div>
           <div class="mini-card cut">
             <b>组合 2 的松弛上界（忽略 COST）</b>
-            <span class="badge badge-red">仅 9,900 分 · 整组剪枝</span>
+            <span class="badge badge-red">仅 8,320 分 · 整组剪枝</span>
             <p style="margin:6px 0 0;font-size:12.5px;">放宽 COST 约束后仍低于当前最优解，故该分支内不可能存在更优方案。</p>
           </div>
         </div>
@@ -1077,11 +1086,11 @@
     },
     {
       title: '第 5 步：全部有效分支评估或剪枝完毕，证明全局最优',
-      desc: '所有礼装组合均已完成求解或被严格剪枝，说明当前下界（10,560）已等于全局理论上界（10,560）。算法随后对候选方案执行对称性去重，输出前 5 组方案，并逐张计算礼装的边际贡献。',
+      desc: '任意两张自出礼装至多提供 25%，再加后排助战午茶 15%，最高为 40%。即使忽略 COST，得分也不超过 6,400 × 1.4 = 8,960。组合 1 恰好达到上界。',
       html: `
         <div class="mini-card win" style="padding:14px 16px;">
           <b style="font-size:15px;">求解结论：已证明全局最优（status = optimal）</b>
-          <span class="badge badge-gold">最优解 10,560 羁绊</span>
+          <span class="badge badge-gold">最优解 8,960 羁绊</span>
           <p style="margin:8px 0 0;font-size:13px;color:#15253e;">
             · <strong>COST 权衡结果：</strong>选用 0C 玛修与 1C 阿拉什节省了从者 COST，使全队能够同时搭载高加成礼装，总收益高于堆叠高 COST 从者。<br>
             · <strong>礼装边际归因：</strong>临时移除「善特性 +15%」并重算对照阵容，总分减少 960 点，据此精确标出该礼装单场贡献 <strong>+960</strong>。
@@ -1141,6 +1150,7 @@
   const sbFront = document.getElementById('sb-front');
   const sbSupFront = document.getElementById('sb-sup-front');
   const sbFlat = document.getElementById('sb-flat');
+  const sbMash = document.getElementById('sb-mash');
   const sbCapped = document.getElementById('sb-capped');
   const sbOut = document.getElementById('sb-out');
 
@@ -1150,7 +1160,7 @@
     const b15Rate = Number(sbB15.value) * 250;
     const posRate = (sbFront.checked ? 200 : 0) + (sbSupFront.checked ? 40 : 0);
     const afterPos = Math.floor((base * (1000 + posRate)) / 1000);
-    const rawRate = ceRate + b15Rate;
+    const rawRate = ceRate + b15Rate + (sbMash.checked ? 200 : 0);
     const cappedRate = Math.min(rawRate, 5000);
     const afterRates = Math.floor((afterPos * (1000 + cappedRate)) / 1000);
     const flat = sbFlat.checked ? 50 : 0;
@@ -1171,7 +1181,7 @@
       `<span class="sb-arrow">→</span>` +
       `<div class="${finalClass}"><small>${finalLabel}</small><b>+${effective.toLocaleString('zh-CN')}</b></div>`;
   }
-  [sbBase, sbCeRate, sbB15, sbFront, sbSupFront, sbFlat, sbCapped].forEach(el => {
+  [sbBase, sbCeRate, sbB15, sbFront, sbSupFront, sbFlat, sbMash, sbCapped].forEach(el => {
     el.addEventListener('input', updateSandbox);
     el.addEventListener('change', updateSandbox);
   });
