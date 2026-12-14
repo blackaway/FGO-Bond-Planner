@@ -541,22 +541,45 @@
     @media (max-width: 600px) {
       section.card { padding: 20px 18px; }
     }
+    .content{grid-template-columns:minmax(0,1fr)}
+    section.card,.diagram-box,.widget,.wt-stage{min-width:0;overflow-wrap:anywhere}
+    .widget-head,.wt-top{flex-wrap:wrap;gap:10px}
+    .formula-box{overflow-x:auto}
+    footer{overflow-wrap:anywhere}
+    .grand-box{background:linear-gradient(125deg,#10274e,#23437b);line-height:1.8}
+    .grand-box h3,.grand-box b,.grand-box strong{color:#ffe29e;margin:0 0 10px;line-height:1.5}
+    .grand-box p,.grand-box li,.grand-box ol{color:#f2f6ff;font-size:14px}
+    .grand-box p+p{margin-top:10px}
+    .grand-box ol{padding-left:1.3em;margin:0}
+    .grand-box li+li{margin-top:8px}
+    .flow,.casegrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;text-align:left}
+    .flow>div,.casegrid>div{padding:16px;background:#fff;border:1px solid #b8cae5;border-radius:10px;color:#344d72;line-height:1.7;font-size:14px;overflow-wrap:anywhere}
+    .flow b,.casegrid b{display:block;color:#133c7a;margin-bottom:6px}
+    .route .flow{margin:12px 0}
+    .route .flow>div{border-top:4px solid #23765f}
+    .route .flow>div:nth-child(2){border-top-color:#c98418}
+    .route .flow>div:last-child{border-top-color:#355eb6}
+    .route-start,.route-end,.case-total{text-align:center;border-radius:9px;padding:12px;background:#e5edfb;color:#173860;font-weight:700}
+    .route-end{background:#dff4ed;color:#12543e}
+    .casegrid{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .wt-stage .case-total{margin:12px 0 0;color:#153e72}
+    @media(max-width:760px){.flow,.casegrid{grid-template-columns:1fr}.wt-top{flex-wrap:wrap}.wt-controls{flex-wrap:wrap}.diagram-box{overflow-x:auto}.diagram-box svg{min-width:620px}}
   </style>
 </head>
 <body>
 
 <header class="hero">
   <div class="hero-inner">
-    <div class="hero-kicker">FGO 羁绊规划器 · Windows · main 分支 · 2026.12.14</div>
+    <div class="hero-kicker">FGO 羁绊规划器 · Windows · main 分支 · 国服实测版</div>
     <h1>最优羁绊组队算法技术报告</h1>
     <p>
       本报告聚焦于「自动组队」的核心求解逻辑：如何在 COST 预算、前后排站位、礼装特性条件、羁绊 15 全队加成、冠位战和终章规则的共同约束下，
-      高效求解并验证单场理论羁绊收益最高的编队方案。正文以图解与精简算例阐明核心思想，完整数学公式与源码细节收纳于各节折叠区中。
+      高效求解并验证单场理论羁绊收益最高的编队方案。正文以图解与国服实测阐明核心思想，完整数学公式与源码细节收纳于各节折叠区中。
     </p>
     <div class="hero-guide">
       <span class="guide-pill">① 问题复杂度与耦合关系</span>
       <span class="guide-pill">② 问题解耦思路</span>
-      <span class="guide-pill">③ 精简算例分步演示</span>
+      <span class="guide-pill">③ 国服实测分步演示</span>
       <span class="guide-pill">④ 三层求解器协作与最优性证明</span>
 <a class="guide-pill" style="color:inherit" href="羁绊规划器使用指南.html">玩家使用指南 ↗</a>
     </div>
@@ -568,7 +591,7 @@
     <div class="toc-title">阅读导航</div>
     <a href="#sec-why" class="active">1. 问题复杂度分析</a>
     <a href="#sec-decouple">2. 核心思路：外层固定与解耦</a>
-    <a href="#sec-walkthrough">3. 精简算例分步演示</a>
+    <a href="#sec-walkthrough">3. 国服实测分步演示</a>
     <a href="#sec-router">4. 三层求解器协作流程</a>
     <a href="#sec-prove">5. 最优性的数学证明</a>
     <a href="#sec-score">6. 单场羁绊计分沙盒</a>
@@ -584,15 +607,15 @@
         <h2>为什么无法直接穷举所有编队？</h2>
       </div>
       <div class="tldr">
-        <strong>核心要点：</strong>从者、礼装与站位之间存在强耦合关系，且合法编队组合数达到万亿量级，无法通过逐一枚举求解。
+<strong>核心要点</strong>　从者、礼装和站位互相影响。先选最贵的从者或加成比例最高的礼装，都可能错过收益更高的组合。
       </div>
       <p>
-        假设账号中共有 <strong>260 位</strong>未满绊从者与 <strong>22 张</strong>常驻羁绊礼装。
-        仅考虑挑选 5 位自出从者、5 张自出礼装以及分配前后排站位，组合总数就已超过 <strong>200 万亿种</strong>，即使每秒评估百万级方案也无法在合理时间内完成。
+设筛选后有 N 位可选从者、M 张可选自出礼装。只看五位自出从者和五张不同礼装，未检查 COST 前就有 C(N, 5) × C(M, 5) 种选法。
+加入不同灵基、前后排分配、助战礼装和冠位额外槽后，程序还要逐项检查限制。同一排内无收益差异的换位可以合并。
       </p>
       <p>
         更核心的难点在于<strong>收益的相互依赖性</strong>，无法将「选从者」与「选礼装」割裂为两个独立步骤：
-        佩戴「善特性 +15%」礼装会提高所有善属性从者的单场收益；启用队伍加成后，每编入一位自出羁绊 15 从者会为全队提供 +25% 加成；前排站位会为对应从者提供 +20% 基础加成。
+在下方狂阶冠位战实测中，「来自ＮＦＦ的爱」命中阿斯忒里俄斯和阿塔兰忒〔Alter〕。如果换下其中一人，就要重新检查这张礼装的贡献。
         因此，算法必须在统一的 COST 预算下联合优化整套编队。
       </p>
     </section>
@@ -608,62 +631,7 @@
       </div>
 
       <div class="diagram-box">
-        <svg viewBox="0 0 820 240" width="820" height="240" role="img" aria-label="解耦原理图">
-          <defs>
-            <marker id="arr-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-              <path d="M 0 1 L 10 5 L 0 9 z" fill="#1f54a3"/>
-            </marker>
-            <marker id="arr-red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-              <path d="M 0 1 L 10 5 L 0 9 z" fill="#c23647"/>
-            </marker>
-          </defs>
-          <!-- Left Box: Entangled -->
-          <rect x="10" y="14" width="275" height="212" rx="12" fill="#fdf1f3" stroke="#eab0b8" stroke-width="1.5"/>
-          <text x="147" y="40" text-anchor="middle" font-size="14" font-weight="700" fill="#962232">联合选择：变量强耦合</text>
-          <rect x="30" y="64" width="96" height="40" rx="8" fill="#ffffff" stroke="#d98c96"/>
-          <text x="78" y="89" text-anchor="middle" font-size="13" font-weight="700" fill="#15253e">从者与形态</text>
-          <rect x="168" y="64" width="96" height="40" rx="8" fill="#ffffff" stroke="#d98c96"/>
-          <text x="216" y="89" text-anchor="middle" font-size="13" font-weight="700" fill="#15253e">礼装组合</text>
-          <rect x="30" y="152" width="96" height="40" rx="8" fill="#ffffff" stroke="#d98c96"/>
-          <text x="78" y="177" text-anchor="middle" font-size="13" font-weight="700" fill="#15253e">全队加成</text>
-          <rect x="168" y="152" width="96" height="40" rx="8" fill="#ffffff" stroke="#d98c96"/>
-          <text x="216" y="177" text-anchor="middle" font-size="13" font-weight="700" fill="#15253e">前后排站位</text>
-          <!-- Tangled arrows -->
-          <path d="M126 84 L166 84" stroke="#c23647" stroke-width="1.6" marker-end="url(#arr-red)" marker-start="url(#arr-red)"/>
-          <path d="M78 104 L78 150" stroke="#c23647" stroke-width="1.6" marker-end="url(#arr-red)" marker-start="url(#arr-red)"/>
-          <path d="M216 104 L216 150" stroke="#c23647" stroke-width="1.6" marker-end="url(#arr-red)" marker-start="url(#arr-red)"/>
-          <path d="M126 104 L168 152" stroke="#c23647" stroke-width="1.3" stroke-dasharray="4 3"/>
-          <path d="M168 104 L126 152" stroke="#c23647" stroke-width="1.3" stroke-dasharray="4 3"/>
-
-          <!-- Middle Transform -->
-          <path d="M298 120 L432 120" stroke="#1f54a3" stroke-width="3" marker-end="url(#arr-blue)"/>
-          <rect x="302" y="68" width="126" height="42" rx="8" fill="#1f54a3"/>
-          <text x="365" y="86" text-anchor="middle" font-size="12" font-weight="700" fill="#ffffff">外层固定礼装组合</text>
-          <text x="365" y="102" text-anchor="middle" font-size="11.5" fill="#fde8a6">+ 枚举全队加成</text>
-          <text x="365" y="144" text-anchor="middle" font-size="12" font-weight="700" fill="#1f54a3">收益解耦</text>
-
-          <!-- Right Box: Independent -->
-          <rect x="446" y="14" width="364" height="212" rx="12" fill="#eaf8f2" stroke="#9cd6c0" stroke-width="1.5"/>
-          <text x="628" y="40" text-anchor="middle" font-size="14" font-weight="700" fill="#136346">解耦后：各从者收益独立（可做背包 DP）</text>
-          <!-- Independent rows -->
-          <rect x="466" y="58" width="324" height="32" rx="7" fill="#ffffff" stroke="#b8e2d1"/>
-          <text x="480" y="79" font-size="12.5" font-weight="700" fill="#15253e">术呆 (16C)</text>
-          <rect x="572" y="67" width="150" height="14" rx="4" fill="#1f54a3"/>
-          <text x="730" y="79" font-size="12.5" font-weight="800" fill="#177d59">+3,720</text>
-
-          <rect x="466" y="98" width="324" height="32" rx="7" fill="#ffffff" stroke="#b8e2d1"/>
-          <text x="480" y="119" font-size="12.5" font-weight="700" fill="#15253e">玛修 (0C)</text>
-          <rect x="572" y="107" width="136" height="14" rx="4" fill="#3a7ad4"/>
-          <text x="716" y="119" font-size="12.5" font-weight="800" fill="#177d59">+3,320</text>
-
-          <rect x="466" y="138" width="324" height="32" rx="7" fill="#ffffff" stroke="#b8e2d1"/>
-          <text x="480" y="159" font-size="12.5" font-weight="700" fill="#15253e">阿拉什 (1C)</text>
-          <rect x="572" y="147" width="136" height="14" rx="4" fill="#3a7ad4"/>
-          <text x="716" y="159" font-size="12.5" font-weight="800" fill="#177d59">+3,320</text>
-
-          <text x="628" y="205" text-anchor="middle" font-size="12.5" font-weight="700" fill="#136346">→ 转化为标准预算约束下的组合选择问题</text>
-        </svg>
-        <div class="diagram-caption">图 1：固定外层全队加成条件后，内层选人由多变量耦合问题简化为独立的分组背包问题</div>
+        <div class="flow"><div><b>固定礼装与全队加成</b><span>按自出、助战分别计算</span></div><div><b>按从者与灵基匹配</b><span>分别算出前排和后排收益</span></div><div><b>在预算内选人</b><span>检查人数、冠位和 COST</span></div></div><div class="diagram-caption">图 1：固定外层全队加成条件后，内层选人由多变量耦合问题简化为独立的分组背包问题</div>
       </div>
 
       <p>
@@ -685,17 +653,17 @@
     <section class="card" id="sec-walkthrough">
       <div class="sec-head">
         <span class="sec-num">3</span>
-        <h2>精简算例：分步演示最优编队的求解过程</h2>
+        <h2>国服实测 · 从编队到单场收益</h2>
       </div>
       <div class="tldr">
-<strong>教学算例</strong>　普通战，基础羁绊 2,000，COST 上限 44。自出一前两后，助战在后排携带午茶，另可选两张自出礼装。六位候选均未触顶，不含全队被动。名称、特性和价格仅用于演示。此例只求第一名。
+<strong>数据来源</strong>　国服账号快照，使用本项目的自动组队和羁绊计算器复算。基础羁绊 4,748、COST 上限 116 均来自本次输入。下列数值仅对应这支队伍。
       </div>
 
       <div class="walkthrough">
         <div class="wt-top">
           <div>
-            <div class="wt-top-title">精简算例演示：6 位候选从者 × 4 张自出礼装</div>
-            <div class="wt-top-sub">约束：总 COST ≤ 44 · 1 个前排位 (+20%) + 2 个后排位 · 助战固定午茶 (+15%)</div>
+<div class="wt-top-title">狂阶冠位战 · 52,979 羁绊是怎么算出来的？</div>
+<div class="wt-top-sub">自出 COST 99 / 116　·　助战在前排第 2 位</div>
           </div>
           <div class="wt-controls">
             <button type="button" class="wt-btn" id="wt-prev">← 上一步</button>
@@ -705,11 +673,11 @@
         </div>
 
         <div class="wt-dots" id="wt-dots">
-          <button type="button" class="wt-dot active" data-i="0"><small>第 1 步</small>剪除劣质礼装</button>
-          <button type="button" class="wt-dot" data-i="1"><small>第 2 步</small>生成独立得分表</button>
-          <button type="button" class="wt-dot" data-i="2"><small>第 3 步</small>背包 DP 选人</button>
-          <button type="button" class="wt-dot" data-i="3"><small>第 4 步</small>上界定界剪枝</button>
-          <button type="button" class="wt-dot" data-i="4"><small>第 5 步</small>收敛与证优</button>
+          <button type="button" class="wt-dot active" data-i="0"><small>第 1 步</small>确认编队</button>
+          <button type="button" class="wt-dot" data-i="1"><small>第 2 步</small>核对礼装</button>
+          <button type="button" class="wt-dot" data-i="2"><small>第 3 步</small>分步取整</button>
+          <button type="button" class="wt-dot" data-i="3"><small>第 4 步</small>全队求和</button>
+          <button type="button" class="wt-dot" data-i="4"><small>第 5 步</small>替换复核</button>
         </div>
 
         <div class="wt-stage" id="wt-stage"></div>
@@ -737,63 +705,14 @@
       </div>
 
       <div class="diagram-box">
-        <svg viewBox="0 0 820 270" width="820" height="270" role="img" aria-label="三层求解器协作流程图">
-          <defs>
-            <marker id="arr-b2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-              <path d="M 0 1 L 10 5 L 0 9 z" fill="#1f54a3"/>
-            </marker>
-            <marker id="arr-g2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-              <path d="M 0 1 L 10 5 L 0 9 z" fill="#177d59"/>
-            </marker>
-          </defs>
-
-          <!-- Start -->
-          <rect x="14" y="96" width="128" height="62" rx="10" fill="#102b59"/>
-          <text x="78" y="122" text-anchor="middle" font-size="13" font-weight="700" fill="#ffffff">输入编队约束</text>
-          <text x="78" y="142" text-anchor="middle" font-size="11" fill="#fde8a6">去重 / 排除触顶</text>
-
-          <!-- Decision -->
-          <path d="M142 127 L186 127" stroke="#1f54a3" stroke-width="2" marker-end="url(#arr-b2)"/>
-          <polygon points="248,76 310,127 248,178 186,127" fill="#fef8e7" stroke="#d49617" stroke-width="1.8"/>
-          <text x="248" y="122" text-anchor="middle" font-size="12" font-weight="700" fill="#5c3f04">能否使用</text>
-          <text x="248" y="139" text-anchor="middle" font-size="12" font-weight="700" fill="#5c3f04">分组背包？</text>
-
-          <!-- Branch A: Knapsack -->
-          <path d="M248 76 L248 48 L354 48" fill="none" stroke="#1f54a3" stroke-width="2" marker-end="url(#arr-b2)"/>
-          <text x="288" y="40" font-size="11.5" font-weight="700" fill="#177d59">是（常规场景）</text>
-          <rect x="356" y="16" width="194" height="64" rx="10" fill="#eaf8f2" stroke="#177d59" stroke-width="1.8"/>
-          <text x="453" y="42" text-anchor="middle" font-size="13.5" font-weight="800" fill="#136346">策略 A：分组背包 DP</text>
-          <text x="453" y="62" text-anchor="middle" font-size="11.5" fill="#334a6b">限时枚举 · 多级剪枝</text>
-
-          <!-- Branch B: Beam -->
-          <path d="M248 178 L248 212 L354 212" fill="none" stroke="#1f54a3" stroke-width="2" marker-end="url(#arr-b2)"/>
-          <text x="288" y="204" font-size="11.5" font-weight="700" fill="#a6720c">否（特殊效果等）</text>
-          <rect x="356" y="180" width="194" height="64" rx="10" fill="#fef8e7" stroke="#d49617" stroke-width="1.8"/>
-          <text x="453" y="206" text-anchor="middle" font-size="13.5" font-weight="800" fill="#7c5406">策略 B：束搜索回退</text>
-          <text x="453" y="226" text-anchor="middle" font-size="11.5" fill="#334a6b">动态束宽 · 局部换人换装</text>
-
-          <!-- Knapsack verified direct to Output -->
-          <path d="M550 48 L674 48 L674 96" fill="none" stroke="#177d59" stroke-width="2.2" marker-end="url(#arr-g2)"/>
-          <text x="615" y="40" text-anchor="middle" font-size="11.5" font-weight="700" fill="#177d59">遍历完毕 → 已证最优</text>
-
-          <!-- Knapsack timeout or Beam -> CP-SAT -->
-          <path d="M453 80 L453 114" fill="none" stroke="#1f54a3" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#arr-b2)"/>
-          <text x="504" y="103" font-size="11" fill="#5d728f">尚未证明最优</text>
-
-          <rect x="356" y="116" width="194" height="50" rx="10" fill="#e7f0fd" stroke="#1f54a3" stroke-width="1.8"/>
-          <text x="453" y="138" text-anchor="middle" font-size="13" font-weight="800" fill="#102b59">策略 C：CP-SAT 求解器</text>
-          <text x="453" y="155" text-anchor="middle" font-size="11" fill="#334a6b">按剩余时间调度 · 热启动与定界</text>
-
-          <path d="M453 180 L453 168" fill="none" stroke="#1f54a3" stroke-width="1.8" marker-end="url(#arr-b2)"/>
-          <path d="M550 141 L612 141" fill="none" stroke="#1f54a3" stroke-width="2" marker-end="url(#arr-b2)"/>
-
-          <!-- Output -->
-          <rect x="614" y="98" width="192" height="84" rx="10" fill="#ffffff" stroke="#102b59" stroke-width="2"/>
-          <text x="710" y="124" text-anchor="middle" font-size="13.5" font-weight="800" fill="#102b59">输出 Top 5 方案</text>
-          <text x="710" y="145" text-anchor="middle" font-size="11.5" fill="#334a6b">① 对称性去重</text>
-          <text x="710" y="164" text-anchor="middle" font-size="11.5" fill="#334a6b">② 逐张计算礼装边际贡献</text>
-        </svg>
-        <div class="diagram-caption">图 2：三层求解器协作流程——优先使用专用背包 DP，超预算或遇特殊约束时由「束搜索 + CP-SAT」接管</div>
+        <div class="route">
+<div class="route-start">筛选可用从者与礼装，检查固定位置</div>
+<div class="flow">
+<div><b>A　分组背包</b><span>符合条件时先计算。已完成验证可直接输出。</span></div>
+<div><b>B　束搜索与局部优化</b><span>背包不适用或未完成时，尝试换人、换礼装。</span></div>
+<div><b>C　CP-SAT 验证</b><span>仍需验证且时间允许时，用已有队伍继续搜索。</span></div>
+</div>
+<div class="route-end">完整复算与去重　·　展示最多五支队伍和可替换人选</div></div><div class="diagram-caption">图 2　按场景选择求解阶段。提前证明最高分时可跳过后续验证。</div>
       </div>
 
       <div class="grand-box">
@@ -897,22 +816,22 @@
       <div class="widget">
         <div class="widget-head">
           <span class="widget-title">交互沙盒：调整参数，实时查看单名从者计分步骤</span>
-          <span class="widget-hint">距下一级剩余点数与预计场次仅在结果卡片中展示，不参与组队排序</span>
+<span class="widget-hint">默认复现上例前排阿斯忒里俄斯。自行输入的数值仅供试算，不校验游戏内能否配出该组合。</span>
         </div>
         <div class="sandbox-grid">
           <div class="sb-field">
             <label>关卡基础羁绊</label>
-            <input type="number" id="sb-base" value="4748" min="0" max="50000" step="100">
+            <input type="number" id="sb-base" value="4748" min="0" max="50000" step="1">
           </div>
           <div class="sb-field">
             <label>礼装总百分比 (%)</label>
-            <input type="number" id="sb-ce-rate" value="105" min="0" max="600" step="5">
+            <input type="number" id="sb-ce-rate" value="120" min="0" max="600" step="5">
           </div>
           <div class="sb-field">
             <label>队内 15 绊人数</label>
             <select id="sb-b15">
-              <option value="0">0 人 (+0%)</option>
-              <option value="1" selected>1 人 (+25%)</option>
+              <option value="0" selected>0 人 (+0%)</option>
+              <option value="1">1 人 (+25%)</option>
               <option value="2">2 人 (+50%)</option>
               <option value="3">3 人 (+75%)</option>
               <option value="4">4 人 (+100%)</option>
@@ -954,7 +873,7 @@
         <details class="faq-item" open>
           <summary>Q1：为什么推荐结果中经常出现低星从者或 0 COST 玛修？</summary>
           <p>
-            高加成羁绊礼装（如 +15% / +20% 特性礼装）通常消耗 9 ~ 12 COST，加成只作用于满足条件的自出从者。
+控制自出从者的 COST，可以留出更多礼装预算。是否值得换人，还要看礼装命中了哪些队员。
 普通战可用四星玛修（COST 0）腾出礼装预算。终章必须按五星玛修（COST 16）重新计算。
           </p>
         </details>
@@ -993,111 +912,16 @@
 (function () {
   // === 1. Interactive Mini Walkthrough ===
   const wtSteps = [
-    {
-      title: '第 1 步：求解前预先剪枝，排除被严格支配的礼装组合',
-      desc: '同价无条件礼装先取 +10% 再取 +5%。本例固定点礼装与较强百分比礼装同价，且所有成员都能获得百分比收益。这里只展示四个代表组合。',
-      html: `
-        <div class="mini-grid">
-          <div class="mini-card win">
-            <b>组合 1：善特性 +15% (12C) + 无条件 +10% (9C)</b>
-            <span class="badge badge-green">保留 · 优先求解</span>
-            <p style="margin:6px 0 0;font-size:12.5px;">礼装合计 21 COST，剩余 23 COST 分配给 3 位从者。</p>
-          </div>
-          <div class="mini-card">
-            <b>组合 2：无条件 +10% (9C) + 无条件 +5% (9C)</b>
-            <span class="badge badge-blue">保留 · 待评估</span>
-            <p style="margin:6px 0 0;font-size:12.5px;">礼装合计 18 COST，剩余 26 COST 分配给 3 位从者。</p>
-          </div>
-          <div class="mini-card cut">
-            <b>组合 3：善特性 +15% (12C) + 无条件 +5% (9C)</b>
-            <span class="badge badge-red">已剪枝</span>
-            <p style="margin:6px 0 0;font-size:12.5px;">同质序链剪枝：同为 9C，不会跳过 +10% 单独选用 +5%。</p>
-          </div>
-          <div class="mini-card cut">
-            <b>组合 4：无条件 +10% (9C) + 英灵肖像 +50点 (9C)</b>
-            <span class="badge badge-red">已剪枝</span>
-在本例中，+5% 至少增加 100 点，替换同价 +50 点礼装不会增加 COST。
-          </div>
-        </div>
-      `
-    },
-    {
-      title: '第 2 步：固定「组合 1」，生成各从者的独立得分表',
-      desc: '固定「善 +15% + 无条件 +10% + 助战午茶 +15%」（礼装消耗 21 COST，剩余 23 COST）。此时全队礼装加成已确定：善属性从者享受 +40%，非善属性享受 +25%。6 位候选从者在前排 (+20%) 与后排的理论收益均可独立计算：',
-      html: `
-        <table class="mini-table">
-          <thead>
-            <tr><th>候选从者</th><th>COST</th><th>是否命中「善」</th><th>前排收益 (+20%)</th><th>后排收益</th></tr>
-          </thead>
-          <tbody>
-            <tr><td>阿尔托莉雅·卡斯特</td><td class="num">16</td><td><span class="badge badge-green">命中 +15%</span></td><td class="num">+3,360</td><td class="num">+2,800</td></tr>
-            <tr><td>库库尔坎</td><td class="num">16</td><td><span class="badge badge-green">命中 +15%</span></td><td class="num">+3,360</td><td class="num">+2,800</td></tr>
-            <tr><td>摩根</td><td class="num">16</td><td>未命中</td><td class="num">+3,000</td><td class="num">+2,500</td></tr>
-            <tr><td>玛修·基列莱特</td><td class="num">0</td><td><span class="badge badge-green">命中 +15%</span></td><td class="num">+3,360</td><td class="num">+2,800</td></tr>
-            <tr><td>阿拉什</td><td class="num">1</td><td><span class="badge badge-green">命中 +15%</span></td><td class="num">+3,360</td><td class="num">+2,800</td></tr>
-            <tr><td>陈宫</td><td class="num">4</td><td>未命中</td><td class="num">+3,000</td><td class="num">+2,500</td></tr>
-          </tbody>
-        </table>
-      `
-    },
-    {
-      title: '第 3 步：在剩余 23 COST 预算内执行分组背包 DP',
-      desc: '三位命中条件的从者即可达到上界。前排 2,400 × 1.4 = 3,360，后排各 2,000 × 1.4 = 2,800。以下展示其中一组同分解。',
-      html: `
-        <div class="mini-grid mini-grid-3">
-          <div class="mini-card pick">
-            <small style="color:#a6720c;font-weight:700;">前排 1 号位 · 16 COST</small><br>
-            <b>阿尔托莉雅·卡斯特</b>
-            <div style="margin-top:6px;font-weight:800;color:#177d59;font-size:15px;">+3,360 <small style="font-weight:600;color:#5d728f;">(总加成 +40%)</small></div>
-          </div>
-          <div class="mini-card pick">
-            <small style="color:#1f54a3;font-weight:700;">后排 4 号位 · 0 COST</small><br>
-            <b>玛修·基列莱特</b>
-            <div style="margin-top:6px;font-weight:800;color:#177d59;font-size:15px;">+2,800 <small style="font-weight:600;color:#5d728f;">(总加成 +40%)</small></div>
-          </div>
-          <div class="mini-card pick">
-            <small style="color:#1f54a3;font-weight:700;">后排 5 号位 · 1 COST</small><br>
-            <b>阿拉什</b>
-            <div style="margin-top:6px;font-weight:800;color:#177d59;font-size:15px;">+2,800 <small style="font-weight:600;color:#5d728f;">(总加成 +40%)</small></div>
-          </div>
-        </div>
-        <div style="margin-top:12px;padding:10px 14px;border-radius:8px;background:#eaf8f2;border:1px solid #9cd6c0;font-size:13.5px;color:#136346;font-weight:700;">
-          当前最优可行解：总收益 8,960 羁绊 · 自出总 COST 38 / 44（礼装 21 + 从者 17）
-        </div>
-      `
-    },
-    {
-      title: '第 4 步：评估下一礼装组合前，先计算松弛上界进行剪枝',
-      desc: '组合 2 的总加成为 30%。即使不限制 COST，得分也不超过 (2,400 + 2,000 + 2,000) × 1.3 = 8,320，低于已找到的 8,960。',
-      html: `
-        <div class="mini-grid">
-          <div class="mini-card win">
-            <b>当前最优可行解（组合 1）</b>
-            <span class="badge badge-green">8,960 分</span>
-            <p style="margin:6px 0 0;font-size:12.5px;">已验证满足全部 COST 与站位约束的合法方案。</p>
-          </div>
-          <div class="mini-card cut">
-            <b>组合 2 的松弛上界（忽略 COST）</b>
-            <span class="badge badge-red">仅 8,320 分 · 整组剪枝</span>
-            <p style="margin:6px 0 0;font-size:12.5px;">放宽 COST 约束后仍低于当前最优解，故该分支内不可能存在更优方案。</p>
-          </div>
-        </div>
-      `
-    },
-    {
-      title: '第 5 步：全部有效分支评估或剪枝完毕，证明全局最优',
-      desc: '任意两张自出礼装至多提供 25%，再加后排助战午茶 15%，最高为 40%。即使忽略 COST，得分也不超过 6,400 × 1.4 = 8,960。组合 1 恰好达到上界。',
-      html: `
-        <div class="mini-card win" style="padding:14px 16px;">
-          <b style="font-size:15px;">求解结论：已证明全局最优（status = optimal）</b>
-          <span class="badge badge-gold">最优解 8,960 羁绊</span>
-          <p style="margin:8px 0 0;font-size:13px;color:#15253e;">
-            · <strong>COST 权衡结果：</strong>选用 0C 玛修与 1C 阿拉什节省了从者 COST，使全队能够同时搭载高加成礼装，总收益高于堆叠高 COST 从者。<br>
-            · <strong>礼装边际归因：</strong>临时移除「善特性 +15%」并重算对照阵容，总分减少 960 点，据此精确标出该礼装单场贡献 <strong>+960</strong>。
-          </p>
-        </div>
-      `
-    }
+    {title:'第 1 步 · 先核对站位和冠位',desc:'前排第 1 位锁定狂阶阿尔托莉雅·卡斯特。冠位标记属于她和第 2 位的助战。助战不计入自出 COST。',
+     html:'<div class="casegrid"><div><b>前排</b>阿尔托莉雅·卡斯特（冠位）<br>助战（冠位）<br>阿斯忒里俄斯</div><div><b>后排</b>卡利古拉<br>莎乐美<br>阿塔兰忒〔Alter〕</div></div>'},
+    {title:'第 2 步 · 分清自出和助战礼装',desc:'两边各带一张「异星之神」和「迦勒底之人」。自出共六张，助战共两张。',
+     html:'<div class="casegrid"><div><b>自出其余四张</b>迦勒底午餐时光、迦勒底午茶时光、名侦探芙尔摩斯、来自ＮＦＦ的爱</div><div><b>如何读礼装贡献</b>单独移除「来自ＮＦＦ的爱」后，两名命中者分别少得 1,177 和 987 点，合计少 2,164 点。</div></div>'},
+    {title:'第 3 步 · 每一层都向下取整',desc:'阿斯忒里俄斯在前排，助战也在前排。站位合计 +24%，本队对他的礼装加成合计 +120%。',
+     html:'<div class="casegrid"><div><b>站位结算</b>4,748 × 1.24 = 5,887.52<br>取整后为 5,887</div><div><b>礼装结算</b>5,887 × 2.20 = 12,951.4<br>取整后为 12,951</div></div>'},
+    {title:'第 4 步 · 加总五位自出从者',desc:'本队没有已触顶的计分成员。助战提供加成，个人收益不计入总分。',
+     html:'<div class="casegrid"><div><b>前排自出</b>阿尔托莉雅·卡斯特　9,419<br>阿斯忒里俄斯　12,951</div><div><b>后排自出</b>卡利古拉　9,874<br>莎乐美　9,874<br>阿塔兰忒〔Alter〕　10,861</div></div><p class="case-total">22,370 + 30,609 = 52,979</p>'},
+    {title:'第 5 步 · 相同收益可以有不同 COST',desc:'固定其他条件，单独替换卡利古拉或莎乐美。以下两种换法都保持 52,979 分。两人同时替换会超出上限。',
+     html:'<div class="casegrid"><div><b>换成茨木童子</b>99 − 4 + 12 = 107 / 116</div><div><b>换成弗拉德三世</b>99 − 4 + 16 = 111 / 116</div></div><p class="case-total">同时替换为 119 / 116，超出 3 COST</p>'}
   ];
 
   let wtIndex = 0;
