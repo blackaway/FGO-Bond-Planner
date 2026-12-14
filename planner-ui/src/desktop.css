@@ -314,10 +314,10 @@ nav + .back-top {margin-left:auto}
 .swap-list .portrait {width:32px;height:40px;flex:none}
 .swap-list small {display:block}
 
-.selection-cards article[data-bond=capped],.servant-picker-card[data-bond=capped] .picker-option:not([aria-pressed=true]) {
+.selection-cards article[data-bond=capped],.character-picker-results .servant-picker-card[data-bond=capped]:not(:has(>.picker-option[aria-pressed=true])) {
   border-color:var(--gold-border);background:linear-gradient(#fff,#fffcf2)
 }
-.selection-cards article[data-bond=max],.servant-picker-card[data-bond=max] .picker-option:not([aria-pressed=true]) {
+.selection-cards article[data-bond=max],.character-picker-results .servant-picker-card[data-bond=max]:not(:has(>.picker-option[aria-pressed=true])) {
   border-color:var(--crimson-border);background:linear-gradient(#fff,#fff8f9)
 }
 .servant-picker-card .picker-option .roster-status-badge {display:inline-flex;font-size:11px;line-height:1.25}
