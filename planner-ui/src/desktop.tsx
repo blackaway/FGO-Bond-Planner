@@ -1452,6 +1452,9 @@ function App() {
   },[page,visibleCount,shown.length])
   const supportPosition = searchLocks.findIndex(slot=>slot?.support_type === 'friend')
   const supportReserved = supportPosition >= 0 && filters.fixed_costs[supportPosition+1] != null
+  const grandChoices = scenario?.grand_battle ? scenario.slots.flatMap((slot,index) =>
+    slot?.id && slot.support_type === 'own' && scenario.grand_ids?.includes(slot.id)
+      ? [{id:slot.id, position:index+1}] : []) : []
   const hasTeam = scenario?.slots.some(slot => slot?.id && slot.support_type === 'own')
   const searchRequest: SearchRequest | null = scenario && {
     snapshot_id: scenario.snapshot_id,
@@ -2130,12 +2133,10 @@ function App() {
                 <button className="chip" onClick={()=>update({fixed_costs:{},slots:scenario.slots.map(s=>s&&{...s,ce_id:0,extra_ce_id:0})})}>清空礼装</button>
                 <button className="chip" onClick={async()=>{if(await askPlayer('清空当前队伍、礼装及目标？'))update({slots:Array(6).fill(null),fixed_costs:{},goals:page==='long'?scenario.goals:[]})}}>清空队伍</button>
               </div>
-              {scenario.grand_battle && <label className="field grand-battle-choice">自出冠位
-                <select disabled={!scenario.slots.some(s=>s?.support_type==='own'&&scenario.grand_ids?.includes(s.id))} value={scenario.slots.find(s=>s?.support_type==='own'&&s.grand)?.id??0}
+              {scenario.grand_battle && grandChoices.length > 1 && <label className="field grand-battle-choice">自出冠位
+                <select value={scenario.slots.find(s=>s?.support_type==='own'&&s.grand)?.id??grandChoices[0].id}
                   onChange={e=>update({slots:assignGrand(scenario.slots,scenario.grand_ids??[],Number(e.target.value))})}>
-                  <option value={0} disabled>{hasTeam?'当前队伍没有名单内冠位':'请先选择自出从者'}</option>
-                  {scenario.slots.map((s,i)=>s?.id&&s.support_type==='own'&&scenario.grand_ids?.includes(s.id)?
-                    <option key={s.id} value={s.id}>{i+1} 号位 · {roster.get(s.id)?.name||s.id}{scenario.grand_ids?.includes(s.id)?' · 冠位名单':''}</option>:null)}
+                  {grandChoices.map(({id,position})=><option key={id} value={id}>{position} 号位 · {roster.get(id)?.name||id}</option>)}
                 </select>
               </label>}
               <div className="metrics live-metrics" aria-live="polite">

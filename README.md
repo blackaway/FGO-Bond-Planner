@@ -1,4 +1,4 @@
-# FGO 羁绊规划器（FGO Bond Planner） v0.1
+# FGO 羁绊规划器（FGO Bond Planner） v0.1.1
 
 面向 Fate/Grand Order（国服 / 日服）的本地羁绊规划与自动组队优化工具。采用 **Python (Flask + OR-Tools)** 计算后端 + **React 19 / TypeScript** 前端 + **C# WinForms / WebView2** 独立桌面窗口，数据完全保存在本机，无需依赖外部服务。
 
