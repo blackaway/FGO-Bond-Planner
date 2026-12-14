@@ -1,0 +1,38 @@
+# Embedded Python runtime & local caches
+runtime/
+desktop-profile/
+EBWebView/
+image-cache/
+
+# Compiled desktop binaries & third-party DLLs (distributed via GitHub Releases)
+*.exe
+*.dll
+*.zip
+*.apk
+
+# Local user database (contains personal account data)
+bond-planner.sqlite3
+bond-planner.sqlite3-*
+
+# Downloaded game data cache
+bond-data/updated-catalog.json
+
+# Python & Node artifacts
+__pycache__/
+*.py[cod]
+planner-ui/node_modules/
+planner-ui/dist-standalone/
+planner-ui/android/
+
+# Temporary / backup files
+*.previous
+*.log
+
+bond-precompute.sqlite3*
+
+planner-ui/dist/
+*.obj
+*.lib
+*.exp
+.env*
+*.har
