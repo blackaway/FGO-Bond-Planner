@@ -522,7 +522,7 @@ internal sealed class PlannerWindow : Form
         try
         {
             server = Process.Start(new ProcessStartInfo(python,
-                "-E -s -B -X utf8 bond_planner.py --port 0 --ready-file \"" + readyFile + "\"")
+                "-E -s -B -X utf8 backend/bond_planner.py --port 0 --ready-file \"" + readyFile + "\"")
             {
                 WorkingDirectory = directory,
                 UseShellExecute = false,

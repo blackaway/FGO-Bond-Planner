@@ -216,7 +216,7 @@ class DesktopTests(unittest.TestCase):
         for region in ("CN","JP"):
             cards = self.client.get("/api/equips?region="+region).get_json()
             self.assertFalse(excluded.intersection(c["id"] for c in cards))
-            tea = next(c for c in cards if c["name"]=="迦勒底午茶时光")
+            tea = next(c for c in cards if c["id"]==9403520)
             self.assertEqual((tea["bonus"],tea["aid_bonus"]),("全体+5%","全体+15%"))
         request = {"snapshot_id":self.snapshot["id"],"scenario":self.scenario,
                    "filters":{"required_equips":[9406010]}}

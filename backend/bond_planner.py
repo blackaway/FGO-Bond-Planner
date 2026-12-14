@@ -28,7 +28,7 @@ from planner_catalog import (
 )
 
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / "planner-ui" / "dist"
 app = Flask(__name__, static_folder=None)
 app.add_url_rule("/api/jobs/<ident>", view_func=control, methods=["GET","POST"])

@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 from bond_calculator import form_traits, read_json
 
 
-RESOURCES = Path(__file__).resolve().parent / "resources"
+RESOURCES = Path(__file__).resolve().parents[1] / "data" / "resources"
 BEAST_CLASSES = frozenset({33, 38, 40, 43})
 HEROIC_PINNACLE_MASH = 9311450
 CE_FAMILIES = {

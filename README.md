@@ -33,33 +33,41 @@
 
 ### 方式二：从源码运行（开发者）
 
-#### 1. 安装 Python 依赖并启动后端
-```powershell
-pip install -r planner-requirements.txt
-python -B -X utf8 bond_planner.py --port 8766
-```
-启动后在浏览器访问 `http://127.0.0.1:8766/`。
+#### 1. 构建前端并启动后端
 
-#### 2. 构建前端（React + TypeScript + Vite）
+在仓库根目录运行以下命令。
+
 ```powershell
-cd planner-ui
+python -m pip install -r backend/planner-requirements.txt
+Push-Location planner-ui
 npm ci
 npm run build
+Pop-Location
+python -B -X utf8 backend/bond_planner.py --port 8766
 ```
-构建产物输出至 `planner-ui/dist/`。
+
+在浏览器访问 http://127.0.0.1:8766/ 。前端构建产物位于 `planner-ui/dist/`。
+
+#### 2. 运行测试
+
+```powershell
+Push-Location backend
+python -B -X utf8 -m unittest discover -s ../tests
+Pop-Location
+```
 
 #### 3. 编译 Windows 桌面启动器（可选）
 准备 `Microsoft.Web.WebView2.Core.dll`、`Microsoft.Web.WebView2.WinForms.dll` 与 `WebView2Loader.dll` 后，在仓库根目录使用 .NET Framework `csc.exe` 编译：
 ```powershell
-& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /platform:x64 /optimize+ /win32icon:PlannerIcon.ico /r:Microsoft.Web.WebView2.Core.dll /r:Microsoft.Web.WebView2.WinForms.dll /out:"启动羁绊规划器.exe" PlannerLauncher.cs
+& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /platform:x64 /optimize+ /win32icon:desktop\PlannerIcon.ico /r:Microsoft.Web.WebView2.Core.dll /r:Microsoft.Web.WebView2.WinForms.dll /out:"启动羁绊规划器.exe" desktop\PlannerLauncher.cs
 ```
 
-可选的 Windows x64 原生加速模块可在安装 Visual Studio C++ 构建工具后运行 `build-native.cmd` 生成。缺少该模块时使用 Python 求解。源码运行如需桌面窗口，请先构建前端。
+可选的 Windows x64 原生加速模块可在安装 Visual Studio C++ 构建工具后运行 `backend/build-native.cmd` 生成。缺少该模块时使用 Python 求解。使用桌面启动器或 `desktop/Start-Planner.cmd` 时，需在仓库根目录准备包含依赖的 `runtime/python.exe`。
 
 #### 4. 命令行羁绊统计脚本（CLI）
 如需直接从抓包文件导出每位持有从者的羁绊进度与适用羁绊加成礼装，可单独运行：
 ```powershell
-python -X utf8 bond_calculator.py "path/to/export.json" -o "bond-report.json"
+python -X utf8 backend/bond_calculator.py "path/to/export.json" -o "bond-report.json"
 ```
 脚本会根据好友码自动识别国服/日服，也可通过 `--region CN` 或 `--region JP` 手动指定。
 
@@ -67,24 +75,14 @@ python -X utf8 bond_calculator.py "path/to/export.json" -o "bond-report.json"
 
 ## 项目结构
 
-```text
-.
-├── bond_planner.py          # Flask 服务入口、单场结算与多阶段周回推演
-├── bond_calculator.py       # 羁绊进度解析、特性匹配、礼装效果提取与 CLI 工具
-├── bond_recommend.py        # 自动组队总控、束搜索、去重签名与礼装边际归因
-├── bond_knapsack.py         # 分组多维背包 DP、序链/支配/上界剪枝求解器
-├── bond_exact.py            # 基于 OR-Tools CP-SAT 的精确整数规划求解器
-├── game_data_update.py      # 国服/日服公开游戏资料在线检查更新与图片缓存
-├── planner_catalog.py       # 礼装家族归并、职阶分组与图鉴元数据
-├── planner_images.py        # 缩略图本地缓存与静态分发
-├── PlannerLauncher.cs       # Windows WebView2 桌面外壳与无边框集成标题栏
-├── planner-ui/              # React 19 + TypeScript + Vite 前端源码与构建产物
-├── bond-data/               # 随附的国服/日服精简图鉴与编队 COST 快照
-├── resources/               # 随附的图鉴资源与简体中文名称映射
-└── docs/                    # 最优组队算法技术报告（交互式 HTML）
-```
-
----
+| 目录 | 内容 |
+| --- | --- |
+| [backend](backend) | Python 后端、自动组队算法、羁绊计算、终章规划及可选 C++ 加速模块 |
+| [planner-ui](planner-ui) | React 与 TypeScript 前端 |
+| [desktop](desktop) | Windows 启动器、图标和启动脚本 |
+| [data](data) | 国服与日服基础数据、礼装资料及名称映射 |
+| [tests](tests) | 自动化测试和性能基准脚本 |
+| [docs](docs) | 算法技术报告 |
 
 ## 致谢与声明
 

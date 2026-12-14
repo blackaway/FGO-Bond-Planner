@@ -12,7 +12,7 @@ from threading import RLock
 from bond_calculator import form_traits, matches
 from planner_catalog import planning_effects, support_ce_allowed, playable
 
-PATH = Path(__file__).with_name("bond-precompute.sqlite3")
+PATH = Path(__file__).resolve().parents[1] / "bond-precompute.sqlite3"
 VERSION = 1
 TABLES = ("active_traits", "ce_rules", "trait_profiles", "bond_vectors",
           "form_mapping", "conditional_traits")

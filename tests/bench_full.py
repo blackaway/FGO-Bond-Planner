@@ -1,8 +1,11 @@
-"""Offline desktop matrix. Run with runtime/python.exe -B bench_full.py."""
+"""Offline desktop matrix. Run with python -B tests/bench_full.py."""
 import csv
-import sys
 from time import perf_counter
 
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
 import bond_planner as b
 
 CROWNS = [100100, 200200, 300400, 400200, 500300, 600500, 700600, 900100, 1100200]

@@ -15,7 +15,7 @@ bond-planner.sqlite3
 bond-planner.sqlite3-*
 
 # Downloaded game data cache
-bond-data/updated-catalog.json
+data/bond-data/updated-catalog.json
 
 # Python & Node artifacts
 __pycache__/

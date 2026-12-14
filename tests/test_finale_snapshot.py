@@ -13,7 +13,7 @@ DIGEST = "d237ec1e05e0fe598f8a7b4ffd23f657d4a9977d0d4826d5dd7db962f8edbbd3"
 class FinaleSnapshot(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        path = Path(__file__).with_name("bond-planner.sqlite3")
+        path = Path(__file__).resolve().parents[1] / "bond-planner.sqlite3"
         if not path.is_file():
             raise unittest.SkipTest("缺少本机国服快照")
         tmp = tempfile.TemporaryDirectory()
