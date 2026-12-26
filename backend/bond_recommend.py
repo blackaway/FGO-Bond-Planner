@@ -8,7 +8,7 @@ from bond_groups import RosterGroups
 from bond_knapsack import combinations_with_chains, solve_knapsack, unconditional_chains
 from bond_exact import solve_exact
 from planner_catalog import MASH, MASH_FIVE, MASH_PASSIVE, finale_form
-from planner_catalog import grand_classes, canonical_ce, class_group, planning_effects, support_ce_allowed, unconditional_five_percent
+from planner_catalog import required_weight, HEROIC_PINNACLE_MASH, grand_classes, canonical_ce, class_group, planning_effects, support_ce_allowed, unconditional_five_percent
 
 
 def _display_key(slots, generic_costs):
@@ -36,7 +36,7 @@ def _pick_teams(teams, filters):
         return teams[:5]
     loss = filters.get("loss", 10)
     changes = filters.get("changes", 1)
-    minimum = teams[0]["score"] * (1000 - loss)
+    minimum = teams[0]["score"] * 1000 - abs(teams[0]["score"]) * loss
     teams = [t for t in teams if t["score"] * 1000 >= minimum]
     if not changes:
         return teams[:5]
@@ -232,6 +232,11 @@ def _solve_position(scenario, filters, snapshot, metadata, parse, settle, overri
     slots = scenario["slots"]
     required = ids("required_servants")
     excluded = ids("excluded_servants")
+    raw_weights = filters.get("required_weights", {})
+    if not isinstance(raw_weights, dict):
+        raise error("必选从者权重无效。")
+    weights = {sid: required_weight(raw_weights[str(sid)], error)
+               for sid in required if str(sid) in raw_weights and raw_weights[str(sid)] != 1}
     allow_capped = ids("allow_capped_servants")
     classes = {class_group(cid) for cid in ids("classes")}
     allowed_jobs = grand_classes(scenario, error)
@@ -334,6 +339,8 @@ def _solve_position(scenario, filters, snapshot, metadata, parse, settle, overri
     if fixed_own & excluded:
         raise error("锁定位置包含已排除的从者。")
     inventory = snapshot["owned_equips"] or {}
+    if multi and snapshot.get("region") == "CN" and HEROIC_PINNACLE_MASH in required_ce:
+        inventory = inventory | {str(HEROIC_PINNACLE_MASH): 1}
 
     def own_equips(team):
         return {slot[key] for slot in team if slot and slot.get("support_type", "own") == "own"
@@ -384,6 +391,9 @@ def _solve_position(scenario, filters, snapshot, metadata, parse, settle, overri
         raise error("必选礼装多于可用礼装槽。")
     state = {}
     overrides = overrides_for(scenario, roster)
+    if filters.get("exclude_nine"):
+        exempt = ids("nine_exempt") | required | fixed_own
+        excluded.update(sid for sid, row in roster.items() if row.get("level") == 9 and sid not in exempt)
     auto_excluded = set()
     for sid, progress in roster.items():
         growth = servants.get(sid, {}).get("bondGrowth", [])
@@ -447,7 +457,7 @@ def _solve_position(scenario, filters, snapshot, metadata, parse, settle, overri
         return values
 
     def total_bond(values):
-        return sum(row["score"] for row in values)
+        return sum(row["score"] * weights.get(row["id"], 1) for row in values)
 
     counters = dict(matrix_scores=0, fallback_scores=0)
 
@@ -1012,7 +1022,7 @@ def _solve_position(scenario, filters, snapshot, metadata, parse, settle, overri
                     rows.append(checked)
         return final_rows(rows)
 
-    can_use_knapsack = not fixed_own or filters.get("position_only") is True
+    can_use_knapsack = not weights and (not fixed_own or filters.get("position_only") is True)
     checkpoint("背包求解")
     prepared = perf_counter()
     search_time = max(0, deadline - prepared)
@@ -1304,6 +1314,18 @@ def _solve_position(scenario, filters, snapshot, metadata, parse, settle, overri
         evaluated += warm["evaluated"]
         for name in ("branches", "portfolios", "bounded", "dominated", "portfolio_hits", "local_before", "local_after"):
             pruning[name] += warm["pruning"][name]
+    if weights:
+        # The beam fills seats in order. Recheck both rows before merging permutations.
+        for _, _, team, _ in ranked_distinct(candidates, 24):
+            movable = [i for i in positions if team[i] and i not in fixed_costs and i+1 not in locked]
+            for i in movable:
+                for j in movable:
+                    if i < 3 <= j and (team[i]["id"] in weights or team[j]["id"] in weights):
+                        moved = team.copy()
+                        moved[i], moved[j] = team[j], team[i]
+                        trial = measure(moved)
+                        if trial:
+                            candidates.append(trial)
     results = final_rows(candidates)
     if diverse and results and len(results) < 5 and changes > 0 and not fixed_equips:
         # Build multiple swaps even if the intermediate roster is too similar.
@@ -1323,16 +1345,16 @@ def _solve_position(scenario, filters, snapshot, metadata, parse, settle, overri
     upper = None
     exact_status = "optimal" if verified else "unresolved"
     used_exact = False
-    relaxed = optimistic_bound() if not verified and not fixed_equips and results else None
+    relaxed = optimistic_bound() if not weights and not verified and not fixed_equips and results else None
     if projections["merge"] and relaxed is not None and relaxed == results[0]["score"] and len(results) == 5:
         verified = True
         exact_status = "optimal"
-    if not verified and deadline - perf_counter() > .15 and seconds > 1:
+    if not verified and deadline - perf_counter() > .15 and seconds > 1 and all(w >= 0 for w in weights.values()):
         incumbent = ((results[0]["score"], results[0]["cost"], results[0]["slots"], results[0]["per_run"])
                      if results else None)
         checkpoint("构建精确模型")
         used_exact = True
-        winner, upper, exact_status = solve_exact(
+        winner, upper, exact_status = solve_exact(weights=weights,
             fixed=fixed, positions=positions, fixed_costs=fixed_costs, support_index=support_index,
             support_keys=support_keys, support_options=support_options, own_options=options,
             required=required, required_ce=required_ce, own_count=own_count, ce_limit=ce_limit,
@@ -1345,7 +1367,7 @@ def _solve_position(scenario, filters, snapshot, metadata, parse, settle, overri
         if winner is not None:
             results = final_rows([*candidates, winner])
     best = results[0]["score"] if results else None
-    if best is not None and exact_status != "optimal" and not fixed_equips:
+    if best is not None and exact_status != "optimal" and not fixed_equips and not weights:
         if relaxed is None:
             relaxed = optimistic_bound()
         if relaxed >= best:
@@ -1443,33 +1465,7 @@ def _solve_position(scenario, filters, snapshot, metadata, parse, settle, overri
         if total_bond(detailed) != result["score"]:
             raise error("快速评分与理论结算不一致，请检查礼装及灵基。")
         result["per_run"] = detailed
-        report = []
-        for wearer in rows:
-            index = wearer["index"]
-            slot = team[index]
-            for ce_key, mlb_key, extra in (("ce_id", "mlb", False), ("extra_ce_id", "extra_mlb", True)):
-                ce = slot.get(ce_key)
-                if not ce:
-                    continue
-                conditions = [[sorted(group) for group in groups] or [[trait] for trait in sorted(partial)]
-                              for effect, groups, partial in wearer["effects"] if effect["extra"] == extra]
-                without = [row if row is not wearer else row | {
-                    "effects": [entry for entry in row["effects"] if entry[0]["extra"] != extra]
-                } for row in rows]
-                baseline = {row["id"]: row["score"] for row in score_party(without)}
-                targets = [{
-                    "name": row["name"], "points": (row["score"]) - baseline[row["id"]],
-                } for row in result["per_run"] if any(
-                    effect.get("position") == index and effect.get("extra") == extra and effect.get("ce_id") == ce
-                    for effect in row["effects"]
-                )]
-                report.append({
-                    "id": ce, "wearer": wearer["name"], "support": wearer["support"], "mlb": True,
-                    "points": sum(target["points"] for target in targets), "targets": targets, "conditions": conditions,
-                    "generic_five": not wearer["support"] and unconditional_five_percent(ce, effects),
-                    "free_extra": grand_battle and extra and not wearer["support"],
-                })
-        result["equips"] = report
+        describe_equips(result, rows, score_party, effects, grand_battle)
         if projections["merge"]:
             projections.setdefault("roles", {})[id(result)] = equivalence_key(team, result["per_run"])
         def attach(result=result, team=team, rows=rows):
@@ -1500,3 +1496,34 @@ def _solve_position(scenario, filters, snapshot, metadata, parse, settle, overri
             "pruning": pruning,
             "timing": timing,
             "objective": "单场理论总羁绊（已满从者计零）"}
+
+
+def describe_equips(result, rows, score_party, effects, grand_battle):
+    team = result["slots"]
+    report = []
+    for wearer in rows:
+        index = wearer["index"]
+        slot = team[index]
+        for ce_key, mlb_key, extra in (("ce_id", "mlb", False), ("extra_ce_id", "extra_mlb", True)):
+            ce = slot.get(ce_key)
+            if not ce:
+                continue
+            conditions = [[sorted(group) for group in groups] or [[trait] for trait in sorted(partial)]
+                          for effect, groups, partial in wearer["effects"] if effect["extra"] == extra]
+            without = [row if row is not wearer else row | {
+                "effects": [entry for entry in row["effects"] if entry[0]["extra"] != extra]
+            } for row in rows]
+            baseline = {row["id"]: row["score"] for row in score_party(without)}
+            targets = [{
+                "name": row["name"], "points": (row["score"]) - baseline[row["id"]],
+            } for row in result["per_run"] if any(
+                effect.get("position") == index and effect.get("extra") == extra and effect.get("ce_id") == ce
+                for effect in row["effects"]
+            )]
+            report.append({
+                "id": ce, "wearer": wearer["name"], "support": wearer["support"], "mlb": True,
+                "points": sum(target["points"] for target in targets), "targets": targets, "conditions": conditions,
+                "generic_five": not wearer["support"] and unconditional_five_percent(ce, effects),
+                "free_extra": grand_battle and extra and not wearer["support"],
+            })
+    result["equips"] = report

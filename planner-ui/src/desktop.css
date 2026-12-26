@@ -323,3 +323,35 @@ nav + .back-top {margin-left:auto}
 .servant-picker-card .picker-option .roster-status-badge {display:inline-flex;font-size:11px;line-height:1.25}
 .servant-picker-card .picker-option .roster-status-capped {color:#8c5f07}
 .servant-picker-card .picker-option .roster-status-max {color:var(--crimson)}
+
+.report-member {display:inline-flex;align-items:center;gap:7px;vertical-align:middle;max-width:100%;margin-right:6px}
+.report-member .portrait {width:36px;height:40px;flex:none}
+.report-member>span:last-child {min-width:0;overflow-wrap:anywhere}
+
+.selection-board-excluded .selection-heading {flex-wrap:wrap}
+
+.trait-tags .trait-miss {color:#677487;background:#edf0f5;border:1px solid #cbd3df;border-radius:5px;padding:2px 5px}
+.nine-toggle[aria-pressed=true] {background:#963348;color:white;border-color:#792c3c}
+.selection-cards .required-weight {width:100%;min-width:0;padding:3px;font-size:12px}
+
+.support-summary {padding:12px 16px;margin:0 0 16px;border:1px solid #d6e2f5;border-radius:10px;background:#f5f8ff}
+.support-summary h3 {margin:0 0 8px}
+.support-summary small {color:#526689;font-size:12px;font-weight:400;margin-left:5px}
+.support-summary>div {display:flex;gap:12px;padding:4px 0;font-size:14px;line-height:1.6}
+.support-summary b {flex:0 0 48px;color:#30569a}
+
+.candidate-slots>div {position:relative}
+.candidate-slots>div>small:first-child {display:block;padding-right:58px;min-height:26px}
+.candidate-slots .result-position {position:absolute;top:7px;right:6px;width:56px;min-width:0;height:25px;padding:1px 2px;font-size:12px;color:#224c99;border-radius:6px}
+.swap-list .result-replace {display:block;text-align:left;flex:1;min-width:0;white-space:normal;padding:5px;border:1px solid transparent;background:transparent;color:var(--chaldea-deep);font-size:13px;overflow-wrap:anywhere}
+.swap-list .result-replace:is(:hover,:focus-visible) {border-color:#70bdae;background:#e7f7f1}
+.swap-list .result-replace b {color:#146654}
+.swap-list .result-replace small {font-size:12px;line-height:1.5}
+
+.skill-tags,.skill-limits {display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.skill-limits {margin-top:9px}
+.skill-limits label {display:inline-flex;align-items:center;gap:5px;color:#19386a;font-size:13px}
+.skill-limits input[type=number] {width:68px;min-width:0;padding:5px 6px;font-size:14px}
+.skill-limits input[type=checkbox] {width:auto}
+.skill-limits small {color:#536786;font-weight:400}
+.roster-head-info .skill-match,.picker-option .skill-match {display:block;color:#086859;font-weight:600;white-space:normal;overflow-wrap:anywhere}

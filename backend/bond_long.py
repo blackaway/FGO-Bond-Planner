@@ -183,7 +183,7 @@ def plan(body, snapshot, candidates, parse, progress_state, settle, integer, err
 
 
 def make_advance(pool, servants, goals, tea, settle, base, bond15, runs):
-    def advance(route, index, stop):
+    def advance(route, index, stop, stop_at_nine=()):
         checkpoint("推演换队与羁绊变化")
         party, ids, _, slots, cost = pool[index]
         progress = route.state.copy()
@@ -213,6 +213,8 @@ def make_advance(pool, servants, goals, tea, settle, base, bond15, runs):
             if not g["credited"] or not unit:
                 continue
             marks = [(e["cap_points"], "触顶")]
+            if sid in stop_at_nine and len(growth) >= 9:
+                marks.append((growth[8], "达到羁绊 9"))
             if sid in goals:
                 marks.append((growth[goals[sid]-1], "达到目标"))
             if bond15 and e["level"] < 15 and len(growth) >= 15:

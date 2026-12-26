@@ -16,14 +16,15 @@ from pathlib import Path
 from flask import Flask, abort, jsonify, request, send_from_directory
 
 from bond_calculator import DATA, bond_progress, bonus_effects, build_report, form_traits, matches, number, read_json
-from bond_recommend import recommend as _recommend
+from bond_recommend import recommend as _recommend, describe_equips
+from planner_catalog import required_weight
 import bond_precompute
 from bond_jobs import control, tracked
 import game_data_update as updates
 from planner_images import serve_thumbnail
 from planner_catalog import grand_classes, MASH, MASH_FIVE, MASH_PASSIVE, finale_form
 from planner_catalog import (
-    CE_FAMILY_NAMES, active_servants as bundled_servants, class_group, canonical_ce, equip_faces as bundled_faces,
+    HEROIC_PINNACLE_MASH, CE_FAMILY_NAMES, active_servants as bundled_servants, class_group, canonical_ce, equip_faces as bundled_faces,
     family_inventory, planning_effects, has_distinct_forms, playable, presentation, support_ce_allowed, trait_labels as bundled_traits,
 )
 
@@ -81,6 +82,11 @@ def _master_data(region, revision):
     representative = {}
     for row in master["equips"]:
         representative.setdefault(canonical_ce(row["id"]), row | {"name": display_name("ce_names", row["name"])})
+    if region == "CN" and HEROIC_PINNACLE_MASH not in representative:
+        # Older CN exports predate the finale. Use the bundled JP family entry.
+        jp = read_json(DATA / "JP.json")
+        representative[HEROIC_PINNACLE_MASH] = next(
+            row for row in jp["equips"] if canonical_ce(row["id"]) == HEROIC_PINNACLE_MASH)
     for effect, groups, partial in bonus_effects(representative.values()):
         ce = canonical_ce(effect["ce_id"])
         effect = effect | {"ce_id": ce, "name": CE_FAMILY_NAMES.get(ce, effect["name"])}
@@ -223,6 +229,7 @@ def snapshot_row(snapshot_id=None, *, include_display=True):
             },
             "current_threshold": current_threshold,
             "next_threshold": next_threshold,
+            "remaining_to_9": max(0, growth[8] - points) if len(growth) >= 9 and points is not None else None,
             "remaining_to_10": max(0, growth[9] - points) if len(growth) >= 10 and points is not None else None,
         })
     payload["roster"] = roster
@@ -865,7 +872,9 @@ def parse_scenario(body, snapshot, *, trait_cache=None, cleared=None):
                 inventory = snapshot["owned_equips"]
                 if ce_id in equipped:
                     raise InputError(f"自出队伍不能重复装备「{equips[ce_id]}」。")
-                if inventory is not None and not inventory.get(str(ce_id), 0):
+                preview = (snapshot["region"] == "CN" and body.get("multi_grand") is True
+                           and ce_id == HEROIC_PINNACLE_MASH)
+                if inventory is not None and not inventory.get(str(ce_id), 0) and not preview:
                     raise InputError(f"账号未持有礼装「{equips[ce_id]}」。")
                 equipped.add(ce_id)
             else:
@@ -1223,7 +1232,11 @@ def calculate():
 
 
 def formation_metadata(region):
-    return updates.catalog().get("regions", {}).get(region, {}).get("metadata") or _bundled_metadata(region)
+    meta = updates.catalog().get("regions", {}).get(region, {}).get("metadata") or _bundled_metadata(region)
+    key = str(HEROIC_PINNACLE_MASH)
+    if region == "CN" and key not in meta["equip"]:
+        return meta | {"equip": meta["equip"] | {key: {"cost": 9}}}
+    return meta
 
 
 @lru_cache
@@ -1276,6 +1289,103 @@ _lineups = OrderedDict()
 _answer_lock = Lock()
 
 
+def describe_teams(teams, filters, effects):
+    labels = trait_labels()
+    conditions = bond_target_conditions(effects)
+    for team in teams:
+        if filters.get("required_weights"):
+            team["weighted_score"] = team["score"]
+            team["score"] = sum(g["score"] for g in team["per_run"])
+        for gain in team["per_run"]:
+            hits = {entry.get("ce_id") for entry in gain["effects"]}
+            gain["hit_labels"] = bond_target_labels(set(gain["traits"]),
+                {ce: entries for ce, entries in conditions.items() if ce in hits}, labels)
+            gain["traits"] = visible_traits(gain["traits"], labels)
+            gain["matched_traits"] = list(dict.fromkeys(
+                labels[value] for effect in gain["effects"] for value in effect.get("matched_traits", [])
+                if value in labels
+            ))
+        for ce in team["equips"]:
+            ce["conditions"] = [
+                " 或 ".join(" 且 ".join(
+                    ("非 " if value < 0 else "") + labels.get(abs(value), f"特性 {abs(value)}")
+                    for value in group
+                ) for group in options) for options in ce["conditions"] if options
+            ]
+
+
+@app.post("/api/recommendations/recalculate")
+def recalculate_team():
+    body, snapshot = scenario_and_snapshot()
+    filters = body.get("filters")
+    pools = body.get("pools")
+    if not isinstance(filters, dict) or not isinstance(pools, list) or len(pools) != 6:
+        raise InputError("编队参数无效。")
+    budget = integer(filters.get("cost"), "COST", 0, 999)
+    weights = filters.get("required_weights", {})
+    if not isinstance(weights, dict):
+        raise InputError("权重无效。")
+    source = body | {"goals": []}
+    region = snapshot["region"]
+    meta = formation_metadata(region)
+    effects = master_data(region)[1]
+    cache, cleared = {}, set(snapshot["cleared"])
+    def parse(slots):
+        scenario = source | {"slots": slots}
+        party, _, roster, units, base, _, _, tea, _, _ = parse_scenario(
+            scenario, snapshot, trait_cache=cache, cleared=cleared)
+        return party, sum(party_costs(scenario, party, meta, units)), roster, units, base, tea
+
+    slots = source.get("slots")
+    party, cost, roster, units, base, tea = parse(slots)
+    if cost > budget:
+        raise InputError("超过原方案的 COST 上限。")
+    state = progress_state(source, roster, units, roster.keys() & units.keys())
+    def score_party(rows):
+        gains = theoretical_band(rows, state, base, bool(tea), source.get("bond15", True))
+        for g in gains:
+            e = state[g["id"]]
+            full = e["bond15_full"] or e["level"] == 16 or (
+                e["cap"] is not None and e["level"] is not None and e["level"] >= e["cap"])
+            g["score"] = 0 if full else g["theoretical"]
+        return gains
+
+    gains = score_party(party)
+    by_id = {g["id"]: g for g in gains}
+    total = sum(g["score"] * required_weight(weights.get(str(g["id"]), 1), InputError) for g in gains)
+    result = dict(slots=slots, cost=cost, support_cost=0, score=total, per_run=gains)
+    describe_equips(result, party, score_party, effects, bool(source.get("grand_battle") or source.get("multi_grand")))
+    for row in party:
+        if row["support"]:
+            continue
+        pos, sid = row["index"], row["id"]
+        gain = by_id[sid]
+        gain["traits"] = sorted(row["traits"])
+        options = pools[pos]
+        if not isinstance(options, list) or len(options)>1000:
+            raise InputError("替换名单无效。")
+        choices = []
+        for option in options:
+            if not isinstance(option, dict):
+                raise InputError("替换从者无效。")
+            other = integer(option.get("id"), "从者", 1, 2**31-1)
+            if other in by_id or other not in state:
+                continue
+            form = integer(option.get("form",0), "灵基", 0, 2**31-1)
+            trial = slots.copy()
+            trial[pos] = slots[pos] | dict(id=other, form=form)
+            try:
+                rows, price, *_ = parse(trial)
+            except InputError:
+                continue
+            if price <= budget and all(g["score"] == by_id[sid if g["id"] == other else g["id"]]["score"]
+                                       for g in score_party(rows)):
+                choices.append(dict(id=other, form=form, cost=price))
+        gain["replacements"] = sorted(choices, key=lambda item: (item["cost"], item["id"]))
+    describe_teams([result], filters, effects)
+    return jsonify(result)
+
+
 @app.post("/api/recommendations")
 @tracked
 def recommendations():
@@ -1297,21 +1407,7 @@ def recommendations():
     result = recommend(body, snapshot, formation_metadata(snapshot["region"]),
                        parse_scenario, theoretical_band, bond15_overrides, integer, InputError, effects,
                        merge_equivalent=True, history=history)
-    labels = trait_labels()
-    for team in result["results"]:
-        for gain in team["per_run"]:
-            gain["traits"] = visible_traits(gain["traits"], labels)
-            gain["matched_traits"] = list(dict.fromkeys(
-                labels[value] for effect in gain["effects"] for value in effect.get("matched_traits", [])
-                if value in labels
-            ))
-        for ce in team["equips"]:
-            ce["conditions"] = [
-                " 或 ".join(" 且 ".join(
-                    ("非 " if value < 0 else "") + labels.get(abs(value), f"特性 {abs(value)}")
-                    for value in group
-                ) for group in options) for options in ce["conditions"] if options
-            ]
+    describe_teams(result["results"], filters, effects)
     response = jsonify(result)
     if result["results"] and response.content_length <= 2000000:
         with _answer_lock:

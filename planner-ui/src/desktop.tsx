@@ -12,7 +12,7 @@ type Character = {isGrand?:boolean; id: number; name: string | null; forms: Reco
   face?: string | null; class_id?: number | null; rarity?: number | null; collection_no?: number | null; distinct_forms?: boolean}
 type Progress = Omit<Character, 'id'> & {
   servant_id: number; level: number | null; points: number | null; unlocked_cap: number | null;
-  remaining: number | null; remaining_to_10: number | null; current_threshold?: number | null;
+  remaining: number | null; remaining_to_9?: number | null; remaining_to_10: number | null; current_threshold?: number | null;
   next_threshold?: number | null; at_cap: boolean | null; growth_max: number; case: number | null
 }
 type Snapshot = {
@@ -42,7 +42,7 @@ type Slot = {
 type Scenario = {
   grand_class?:number; grand_battle?: boolean; fixed_costs?: Record<string,number>; multi_grand?: boolean; grand_ids?: number[]; double_support?: boolean
   snapshot_id: number; quest: {base: number; ap: number; seconds: number}; slots: (Slot | null)[];
-  goals: {id: number; level: number}[]; teapots: number; lanterns: number; great_lanterns: number;
+  goals: {id: number; level: number; weight?: number}[]; teapots: number; lanterns: number; great_lanterns: number;
   bond15: boolean; bond15_overrides?: Record<string, boolean>
 }
 type Effect = {label: string; rate: number; flat: number}
@@ -63,12 +63,17 @@ type Saved = {id: number; name: string; snapshot_id:number; created_at:string}
 type Equip = {bond_effect?:string; cost?:number; bonus?:string; aid_bonus?:string; id: number; name: string; face?: string | null; support_allowed?: boolean}
 type Filters = {
   cost: number; classes: number[];
+  exclude_nine?: boolean; nine_exempt?: number[]; required_weights?: Record<number,number>;
   required_servants: number[]; required_forms: Record<string, number>; excluded_servants: number[]; allow_capped_servants: number[]; required_equips: number[];
   excluded_equips: number[]; support_ce: number; extra_support_ce: number; excluded_support: number[];
   fixed_costs: Record<string, number>; seconds: number; diverse: boolean; loss: number; changes: number; form_variants: boolean
 }
 type Recommendation = {
-  score: number; cost: number; support_cost: number; slots: (Slot | null)[]; per_run: (Omit<Gain, "credited"> & {score: number; replaceable?: boolean; replacements?: {id:number;form:number;cost:number}[]})[];
+  original?: Recommendation
+  pools?: {id:number;form:number}[][]
+  fixedCosts?: Filters['fixed_costs']
+  weighted_score?: number;
+  score: number; cost: number; support_cost: number; slots: (Slot | null)[]; per_run: (Omit<Gain, "credited"> & {score: number; hit_labels?: string[]; replaceable?: boolean; replacements?: {id:number;form:number;cost:number}[]})[];
   equips: {id: number; wearer: string; support: boolean; mlb: boolean; points: number;
     conditions: string[]; targets: {name: string; points: number}[]; generic_five?: boolean; free_extra?: boolean}[];
 }
@@ -99,8 +104,8 @@ const extraLimit = (region: Snapshot['region']) => region === 'JP' ? 4 : 2
 const stateNames = ['羁绊 10 以下', '羁绊 10–14 · 需梦火', '羁绊 10–14 · 可提升', '羁绊 15 · 需大梦火', '羁绊 15 · 可提升', '羁绊 16 · 满绊']
 
 const fmt = (value: number | null | undefined) => value == null ? '未知' : value.toLocaleString('zh-CN')
-const bondTargetRemaining = (row: Pick<Partial<Progress>, 'level' | 'remaining_to_10' | 'remaining'>) => row.level == null || row.level >= 16
-  ? null : row.level < 10 ? row.remaining_to_10 : row.remaining
+const bondTargetRemaining = (row: Pick<Partial<Progress>, 'level' | 'remaining_to_9' | 'remaining_to_10' | 'remaining'>, nine=false) => row.level == null || row.level >= 16
+  ? null : nine && row.level < 9 ? row.remaining_to_9 : row.level < 10 ? row.remaining_to_10 : row.remaining
 const rosterSortOptions = [
   {id: 'collection_no', name: '图鉴编号'},
   {id: 'rarity', name: '星级'},
@@ -111,11 +116,12 @@ const rosterSortOptions = [
 type RosterSort = typeof rosterSortOptions[number]['id']
 
 function NextBondRuns({progress, gain}: {progress?: Progress; gain: {score:number|null}}) {
+  const nine=useContext(NineContext)
   if (progress?.level == null) return <small>下一级场次未知</small>
   if (progress.level >= 16 || (progress.growth_max > 0 && progress.level >= progress.growth_max))
     return <small>已达最高羁绊等级</small>
-  const next = Math.max(10, progress.level + 1)
-  const remaining = bondTargetRemaining(progress)
+  const next = Math.max(nine?9:10, progress.level + 1)
+  const remaining = bondTargetRemaining(progress,nine)
   if (remaining == null) return <small>至羁绊 {next} 的场次未知</small>
   const cap = progress.unlocked_cap
   const label = `至羁绊 ${next} · 差 ${fmt(remaining)}`
@@ -192,6 +198,7 @@ const newScenario = (snapshot: Snapshot): Scenario => ({
 })
 
 import './desktop.css'
+import supportIndex from './cn-support.json'
 import {createPortal} from 'react-dom'
 import type {ComponentPropsWithRef} from 'react'
 
@@ -359,6 +366,7 @@ function AccountEditor({account, userId, row, onClose, onSaved}: {
   </DesktopDialog>
 }
 
+const NineContext = createContext(false)
 const CnLongContext = createContext(false)
 const BondEquipContext = createContext<Equip[]>([])
 
@@ -389,6 +397,49 @@ function hasDifferentBondForms(character: Character) {
   return groupBondForms(character).length > 1
 }
 
+// CN Atlas Academy skill snapshot. Keys are servant IDs, then skill slots (0 = passive).
+import {emptySkills, skillMatches, skillLabels, unit, type SkillFilter} from './support-filter'
+function SkillFilters({value,onChange}:{value:SkillFilter;onChange:(next:SkillFilter)=>void}){
+  const {minimum,conditional}=value
+  const selected=Object.keys(minimum)
+  function toggle(key:string){
+    const next={...minimum}
+    if(key in next)delete next[key]
+    else next[key]=''
+    onChange({...value,minimum:next})
+  }
+  return <div className="field skill-filter" role="group" aria-label="辅助技能">
+    <span>辅助技能</span>
+    <div>
+      <div className="skill-tags">
+        <button type="button" className="chip" aria-pressed={!selected.length} onClick={()=>onChange(emptySkills)}>全部</button>
+        {Object.entries(skillLabels).map(([key,name])=><button key={key} title={key} type="button" className="chip"
+          aria-pressed={key in minimum} onClick={()=>toggle(key)}>{name}</button>)}
+      </div>
+      {!!selected.length && <div className="skill-limits">
+        {selected.map(key=><label key={key}>{key} ≥
+          <input type="number" min="0" step={unit(key)==='%'?'0.1':'1'} placeholder="0" aria-label={key+'最低值'}
+            value={minimum[key]} onChange={e=>onChange({...value,minimum:{...minimum,[key]:e.target.value===''?'':String(Math.max(0,Number(e.target.value)))}})}/>
+          {unit(key)}</label>)}
+        <label><input type="checkbox" checked={conditional} onChange={e=>onChange({...value,conditional:e.target.checked})}/>含条件效果</label>
+        <small>国服满级 · 各项同时满足 · 充能按单个队友合计</small>
+      </div>}
+    </div>
+  </div>
+}
+
+const supportById: Record<string,Record<string,string[]>> = supportIndex
+function SupportSummary({id}: {id?:number}) {
+  const skills = id && supportById[id]
+  if (!skills) return null
+  return <section className="support-summary">
+    <h3>辅助效果 <small>国服 · 满级 · 首回合</small></h3>
+    {Object.entries(skills).map(([slot, effects])=>
+      <div key={slot}><b>{slot==='0'?'被动':'技能 '+slot}</b><span>{effects.join('、')}</span></div>)}
+    {!Object.keys(skills).length && <small>无符合条件的辅助效果</small>}
+  </section>
+}
+
 function ServantPortrait({character, priority, form}: {
   character?: Pick<Character, 'name' | 'face' | 'forms' | 'form_bond_equips'> & {id?:number;servant_id?:number}
   priority?: boolean
@@ -400,18 +451,20 @@ function ServantPortrait({character, priority, form}: {
   if (!character) return <Portrait priority={priority}/>
   const groups = open ? groupBondForms(character, form) : []
   return <>
-    <button type="button" className="servant-portrait-button" aria-label={`查看${character.name ?? '从者'}的特性加成礼装`}
+    <button type="button" className="servant-portrait-button" aria-label={`查看${character.name ?? '从者'}的从者详情`}
       onClick={() => { setOpen(true); showPickerDialog(dialog.current) }}>
       <Portrait face={character.face} priority={priority}/>
     </button>
-    <DesktopDialog className="picker-dialog" ref={dialog} aria-label="特性加成礼装" onClose={event => {
+    <DesktopDialog className="picker-dialog" ref={dialog} aria-label="从者详情" onClose={event => {
       event.stopPropagation()
       setOpen(false)
     }}>
       {open && <>
-        <div className="section-header"><h2>{character.name} · 特性加成礼装</h2>
+        <div className="section-header"><h2>{character.name} · 从者详情</h2>
           <button type="button" className="button secondary" onClick={() => dialog.current?.close()}>关闭</button></div>
         <div className="servant-list-scroll">
+          <SupportSummary id={character.servant_id ?? character.id}/>
+          <h3>特性加成礼装</h3>
           {groups.map(({id, ids, names}) => {
             const cards = equips.filter(ce => ids.includes(ce.id))
             return <section key={id}><h3>{names.join(' / ')}</h3>
@@ -438,17 +491,18 @@ function ClassIcon({id, label = '', selected = true}: {id: number; label?: strin
     onError={() => setFailed(true)}/> : null
 }
 
-function FormTraits({character, form}: {character: Character; form: string}) {
+function FormTraits({character, form, hits}: {character: Character; form: string; hits?:string[]}) {
   const traits = character.form_bond_traits?.[form]
   if (!traits?.length) return <small>无匹配的羁绊加成特性</small>
   return <span className="trait-tags">{traits.map((trait, index) =>
+    hits && !hits.includes(trait) ? <span key={index} className="trait-miss">{trait}</span> :
     <span key={index} className="trait-hit">✓ {trait}</span>
   )}</span>
 }
 
-function Choices<T extends string | number>({label, options, value, onChange, searchable, classIcons, disabled, previewSlot}: {
+function Choices<T extends string | number>({selectedIds,label, options, value, onChange, searchable, classIcons, disabled, previewSlot}: {
   label: string; options: {id: T; name: string | null; disabled?: boolean; face?: string | null; detail?: ReactNode; bond_effect?: string}[]; value: T | null;
-  previewSlot?:{scenario:Scenario;index:number;extra:boolean;aid:boolean}
+  selectedIds?: T[]; previewSlot?:{scenario:Scenario;index:number;extra:boolean;aid:boolean}
   onChange: (value: T) => void; searchable?: boolean; classIcons?: boolean; disabled?: boolean
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
@@ -469,11 +523,12 @@ function Choices<T extends string | number>({label, options, value, onChange, se
     return ()=>{live=false}
   },[payload])
   const isCE = searchable && label.includes('礼装')
+  const pressed = (id:T) => selectedIds ? selectedIds.includes(id) : value === id
   const buttons = (rows: typeof options) => rows.map(row =>
     <button type="button" key={row.id} className={classIcons ? 'class-icon-button' : searchable ? 'picker-option' : 'chip'}
       disabled={disabled || row.disabled}
-      aria-pressed={value === row.id} onClick={() => {onChange(row.id); dialog.current?.close()}}>
-      {classIcons && <ClassIcon id={Number(row.id)} label={row.name ?? String(row.id)} selected={value === row.id}/>}
+      aria-pressed={pressed(row.id)} onClick={() => {onChange(row.id); dialog.current?.close()}}>
+      {classIcons && <ClassIcon id={Number(row.id)} label={row.name ?? String(row.id)} selected={pressed(row.id)}/>}
       {row.face && <Portrait face={row.face}/>}
       {row.bond_effect ? <EquipChoiceText name={row.name || String(row.id)} effect={row.bond_effect}/>
         : classIcons ? null : row.name || row.id}
@@ -502,6 +557,22 @@ function Choices<T extends string | number>({label, options, value, onChange, se
   </div>
 }
 
+const belowNine = -2
+function toggleFilter(ids:number[], id:number, all:number) {
+  return id===all ? [] : ids.includes(id) ? ids.filter(n=>n!==id) : [...ids,id]
+}
+function matchesProgress(row:Partial<Progress>, states:number[]) {
+  return !states.length || states.includes(row.case ?? -1) ||
+    (states.includes(belowNine) && row.level!=null && row.level<9)
+}
+function MultiFilter({label,options,value,onChange,classIcons}:{
+  label:string; options:{id:number;name:string}[]; value:number[]; onChange:(ids:number[])=>void; classIcons?:boolean
+}) {
+  const all=options[0].id
+  return <Choices label={label} classIcons={classIcons} options={options} value={null}
+    selectedIds={value.length?value:[all]} onChange={id=>onChange(toggleFilter(value,id,all))}/>
+}
+
 const rarityOptions = [{id: -1, name: '全部'}, ...[0, 1, 2, 3, 4, 5].map(id => ({id, name: `${id} 星`}))];
 const jobOptions = [{id: 0, name: '全部'}, ...classOptions]
 
@@ -519,11 +590,12 @@ function BondBadge({row}:{row?:CharacterOption}) {
   return status?<span className={'roster-status-badge roster-status-'+status}>{status==='max'?'满绊':'已达上限'}</span>:null
 }
 function CharacterMeta({row}: {row: CharacterOption}) {
-  const remaining = bondTargetRemaining(row)
+  const nine=useContext(NineContext)
+  const remaining = bondTargetRemaining(row,nine)
   return <><small>{row.class_id != null && <ClassIcon id={row.class_id} label={className(row.class_id)}/>} {row.rarity != null &&
     <span className="rarity-stars" aria-label={`${row.rarity} 星`}>{'★'.repeat(row.rarity) || '☆'}</span>}</small>
     {row.level != null && <small>羁绊 {row.level} <BondBadge row={row}/></small>}
-    {row.level != null && remaining != null && <small>距羁绊 {Math.max(10, row.level + 1)} · {fmt(remaining)}</small>}</>
+    {row.level != null && remaining != null && <small>距羁绊 {Math.max(nine?9:10, row.level + 1)} · {fmt(remaining)}</small>}</>
 }
 
 function CharacterOptions({crown, options, picked, onSelect, classScope = [], emptyLabel = '没有符合条件的从者。'}: {
@@ -531,18 +603,22 @@ function CharacterOptions({crown, options, picked, onSelect, classScope = [], em
 }) {
   const [query, setQuery] = useState('')
   const [jobs, setJobs] = useState<number[]>([])
-  const [rarity, setRarity] = useState(-1)
+  const [rarity, setRarity] = useState<number[]>([])
   const cnLong=useContext(CnLongContext)
   const states=cnLong?[...stateNames.slice(0,3),'羁绊 15 · 满绊']:stateNames
-  const [bondState, setBondState] = useState(0)
+  const [pickerSkills,setPickerSkills]=useState(emptySkills)
+  const pickerSkillsHits=useMemo(()=>skillMatches(pickerSkills),[pickerSkills])
+  const [bondState, setBondState] = useState<number[]>([])
   const [sort, setSort] = useState<PickerSort>('rarity')
   const [descending, setDescending] = useState(true)
   const search = query.trim().toLowerCase()
-  const sortValue = (row: CharacterOption) => sort === 'remaining' ? bondTargetRemaining(row) : row[sort]
+  const nine=useContext(NineContext)
+  const sortValue = (row: CharacterOption) => sort === 'remaining' ? bondTargetRemaining(row,nine) : row[sort]
   const shown = options.filter(row => {
     return (!classScope.length || classScope.includes(row.class_id ?? -1)) &&
       (!jobs.length || jobs.includes(row.class_id ?? -1)) &&
-      (rarity < 0 || row.rarity === rarity) && (bondState === 0 || (row.case ?? -1) === bondState) &&
+      (!rarity.length || rarity.includes(row.rarity ?? -1)) && matchesProgress(row,bondState) &&
+      (!pickerSkillsHits || pickerSkillsHits.has(row.id)) &&
       (!search || [row.name, row.id, row.collection_no].some(value => String(value ?? '').toLowerCase().includes(search)))
   }).sort((a, b) => {
     const first = sortValue(a)
@@ -567,11 +643,12 @@ function CharacterOptions({crown, options, picked, onSelect, classScope = [], em
           placeholder="从者名、图鉴编号或 ID"/></label>
         <details className="character-picker-filters"><summary>筛选与排序</summary>
         <div className="character-picker-controls">
-          <Choices label="星级" options={rarityOptions} value={rarity} onChange={setRarity}/>
-          <Choices label="羁绊进度" options={[{id: 0, name: '全部'},
+          <MultiFilter label="星级" options={rarityOptions} value={rarity} onChange={setRarity}/>
+          <MultiFilter label="羁绊进度" options={[{id: 0, name: '全部'}, {id:belowNine,name:'羁绊 9 以下'},
              ...states.map((name, index) => ({id: index + 1, name})), {id: -1, name: '未知'}]}
             value={bondState} onChange={setBondState}/>
-          <Choices label="排序依据" options={pickerSortOptions} value={sort} onChange={setSort}/>
+          <SkillFilters value={pickerSkills} onChange={setPickerSkills}/>
+          <Choices label="排序依据" options={nine?pickerSortOptions.map(o=>o.id==='remaining'?{...o,name:'距离下一级羁绊（9 级前按 9 级）'}:o):pickerSortOptions} value={sort} onChange={setSort}/>
           <Choices label="顺序" options={[{id: 'asc', name: '升序'}, {id: 'desc', name: '降序'}]}
             value={descending ? 'desc' : 'asc'} onChange={order => setDescending(order === 'desc')}/>
         </div>
@@ -589,7 +666,7 @@ function CharacterOptions({crown, options, picked, onSelect, classScope = [], em
         {crown && classScope.length > 1 && <div className="extra-classes" role="group" aria-label="Extra 职阶">
           <button className="chip" aria-pressed={!jobs.length} onClick={()=>setJobs([])}>全部</button>
           {classScope.map(id=><button key={id} className="chip" aria-pressed={jobs.includes(id)}
-            onClick={()=>setJobs([id])}><ClassIcon id={id} selected={jobs.includes(id)}/>{id===11 ? '仇阶' : className(id)}</button>)}
+            onClick={()=>setJobs(current=>toggleFilter(current,id,0))}><ClassIcon id={id} selected={jobs.includes(id)}/>{id===11 ? '仇阶' : className(id)}</button>)}
         </div>}
       </div>
       {groups.size ? <div className="character-picker-results">
@@ -598,7 +675,8 @@ function CharacterOptions({crown, options, picked, onSelect, classScope = [], em
           <div className="picker-grid">{rows.map(row => <div key={row.id} className="servant-picker-card" data-bond={bondStatus(row)}>
             {row.id > 0 && <ServantPortrait character={row}/>}
             <button type="button" className="picker-option" aria-pressed={picked?.includes(row.id)} onClick={() => onSelect(row.id)}><span><b>{row.isGrand && <GrandBadge/>}{row.name || row.id}</b>
-              {row.id >= 0 && <CharacterMeta row={row}/>}</span>
+              {row.id >= 0 && <CharacterMeta row={row}/>}
+              {pickerSkillsHits && <small className="skill-match">{pickerSkillsHits.get(row.id)}</small>}</span>
           </button></div>)}</div>
         </section>)}
       </div> : <p className="hint">{options.length ? '没有符合条件的从者。' : emptyLabel}</p>}
@@ -694,10 +772,11 @@ function EquipGrid<T extends number|string>({rows,aid,value,deltas,choose}:{
   </>
 }
 
-function PickMany({chooseForm,label, options, value, onChange, servants, search, board, tone, classScope, cardDetail, automatic}: {
+function PickMany({headingAction,chooseForm,label, options, value, onChange, servants, search, board, tone, classScope, cardDetail, automatic}: {
   label: string; options: {id: number; name: string | null; face?: string | null; bond_effect?: string}[]; value: number[];
   chooseForm?: ChooseForm; onChange: (ids: number[], forms?:Record<number,number>) => void;
   servants?: Character[]; search?: boolean; board?: boolean; tone?: 'required' | 'excluded'; classScope?: number[];
+  headingAction?: ReactNode
   cardDetail?: (id: number) => ReactNode
   automatic?: Set<number>
 }) {
@@ -716,7 +795,7 @@ function PickMany({chooseForm,label, options, value, onChange, servants, search,
       </DesktopDialog>
     </div> : <Choices label={label} options={available} value={null} onChange={id => onChange([...value, id])}/>
   return <div className={board ? `selection-board${tone ? ` selection-board-${tone}` : ''}` : 'pick-many'}>
-    {board ? <div className="selection-heading"><h3>{label}</h3><span>{value.length} 项</span>{picker}</div> : picker}
+    {board ? <div className="selection-heading"><h3>{label}</h3><span>{value.length} 项</span>{picker}{headingAction}</div> : picker}
     <div className={board ? `selection-cards${servants ? ' selected-servants-scroll' : ''}` : 'chips'}
       aria-label={board && servants ? `${label}已选名单` : undefined}
       role={board && servants ? 'region' : undefined}
@@ -918,6 +997,7 @@ function App() {
   const [routeView,setRouteView]=useState<'overview'|'result'|number>('overview')
   const queueDialog=useRef<HTMLDialogElement>(null)
   const queueDraft=useRef<Scenario|null>(null)
+  const queueFilters=useRef<SearchRequest['filters']|null>(null)
   const [questJob,setQuestJob]=useState(quests[0])
   const [routeName,setRouteName]=useState('')
   const [editing,setEditing]=useState(-1)
@@ -951,9 +1031,11 @@ function App() {
   const [name, setName] = useState('')
   const [query, setQuery] = useState('')
   const [visibleCount,setVisibleCount]=useState(60)
-  const [rosterClass, setRosterClass] = useState(0)
-  const [rosterState, setRosterState] = useState(0)
-  const [rosterRarity, setRosterRarity] = useState(-1)
+  const [rosterClass, setRosterClass] = useState<number[]>([])
+  const [rosterSkills,setRosterSkills]=useState(emptySkills)
+  const rosterSkillsHits=useMemo(()=>skillMatches(rosterSkills),[rosterSkills])
+  const [rosterState, setRosterState] = useState<number[]>([])
+  const [rosterRarity, setRosterRarity] = useState<number[]>([])
   const [rosterSort, setRosterSort] = useState<RosterSort>('rarity')
   const [rosterDescending, setRosterDescending] = useState(true)
   const [users, setUsers] = useState<LocalUser[]>([])
@@ -1105,7 +1187,9 @@ function App() {
       bond15_overrides: Object.fromEntries(Object.entries(current.bond15_overrides || {})
         .filter(([id]) => progress.get(Number(id))?.level === 15))})
     setLongResult(null)
-    invalidateSearch()
+    searchGeneration.current += 1
+    setCompletedSearch(old=>old && {...old, key:'progress-changed', request:{...old.request,
+      snapshot_id:snapshot.id,scenario:{...old.request.scenario,snapshot_id:snapshot.id}}})
     setResult(null)
     setReference(null)
     setError('')
@@ -1156,7 +1240,7 @@ function App() {
   function setGoal(id: number, level: number) {
     if (!scenario) return
     const goals = scenario.goals.filter(goal => goal.id !== id)
-    if (level) goals.push({id, level})
+    if (level) goals.push({...scenario.goals.find(g=>g.id===id), id, level})
     update({goals})
   }
 
@@ -1239,6 +1323,7 @@ function App() {
       const selected = new Set(value as number[])
       setPositionLocks(current => current.map(slot => slot?.support_type === 'own' && !selected.has(slot.id) ? null : slot))
       setFilters(current => ({...current, required_servants: [...selected],
+        required_weights:Object.fromEntries(Object.entries(current.required_weights||{}).filter(([id])=>selected.has(Number(id)))),
         required_forms: Object.fromEntries(Object.entries(current.required_forms).filter(([id]) => selected.has(Number(id))))}))
       return
     }
@@ -1286,8 +1371,7 @@ function App() {
   function solve() {
     if (!searchRequest || searchKey === null) return
     const request = searchRequest
-    invalidateSearch()
-    const generation = searchGeneration.current
+    const generation = ++searchGeneration.current
     void perform(async () => {
       try {
         const result = await compute<SearchResult>('/api/recommendations', request)
@@ -1351,12 +1435,51 @@ function App() {
     setError('')
   }
 
+  function replaceResult(team:Recommendation, next:Recommendation) {
+    setCompletedSearch(old => old && old.result.results.includes(team) ? {...old,result:{
+      ...old.result,results:old.result.results.map(row=>row===team?next:row)
+    }} : old)
+  }
+
+  function editResult(team:Recommendation, index:number, change:number|{id:number;form:number}) {
+    if (!currentSearch || working) return
+    const {request}=currentSearch
+    const slots=team.slots.slice()
+    const fixedCosts={...(team.fixedCosts??request.filters.fixed_costs)}
+    const pools=team.pools?.slice() ?? slots.map(slot=>{
+      if(!slot || (slot.support_type && slot.support_type!=='own')) return []
+      const options=team.per_run.find(g=>g.id===slot.id)?.replacements??[]
+      return [{id:slot.id,form:slot.form??0},...options.map(({id,form})=>({id,form}))]
+    })
+    if(typeof change==='number'){
+      const to=change
+      if(to===index)return
+      ;[slots[index],slots[to]]=[slots[to],slots[index]]
+      ;[pools[index],pools[to]]=[pools[to],pools[index]]
+      const a=fixedCosts[index+1], b=fixedCosts[to+1]
+      delete fixedCosts[index+1]
+      delete fixedCosts[to+1]
+      if(a!=null)fixedCosts[to+1]=a
+      if(b!=null)fixedCosts[index+1]=b
+    } else {
+      const slot=slots[index]
+      if(!slot)return
+      slots[index]={...slot,id:change.id,form:change.form}
+    }
+    void perform(async()=>{
+      const updated=await api<Recommendation>('/api/recommendations/recalculate',{
+        ...request.scenario,snapshot_id:request.snapshot_id,filters:request.filters,slots,pools,fixed_costs:fixedCosts
+      })
+      replaceResult(team,{...updated,pools,fixedCosts,original:team.original??team})
+    })
+  }
+
   function applyRecommendation(team: Recommendation) {
     if (!currentSearch?.result.results.includes(team)) return
     const slots = team.slots.map(slot => slot && {...emptySlot(), ...slot})
     const source=currentSearch.request.scenario
-    const next = {...source, slots:source.grand_battle?assignGrand(slots,source.grand_ids??[]):slots,
-      fixed_costs:currentSearch.request.filters.fixed_costs}
+    const next = {...source, goals:source.goals.filter(goal=>slots.some(s=>s?.support_type==='own' && s.id===goal.id)), slots:source.grand_battle?assignGrand(slots,source.grand_ids??[]):slots,
+      fixed_costs:team.fixedCosts??currentSearch.request.filters.fixed_costs}
     setScenario(next,'party')
     setResult(null)
     setPage('party')
@@ -1402,6 +1525,8 @@ function App() {
   const grandScope=scenario?.grand_battle?groupOf(scenario.grand_class):[]
   const solverScope=grandScope.length?grandScope:filters.classes
   const eligible=owned.filter(row=>!solverScope.length||solverScope.includes(row.class_id??0))
+  const canPlanEquip = (ce: Equip) => account?.owned_equips?.[ce.id] ||
+    (account?.region === 'CN' && scenario?.multi_grand && ce.id === 9311450)
   const selectableSupportEquips = equips.filter(ce => ce.support_allowed !== false)
   const roster = useMemo(() => new Map(progressRows?.map(row => [row.servant_id, row])), [progressRows])
   const capped = new Set([...roster.values()].filter(row => {
@@ -1411,15 +1536,22 @@ function App() {
     return full === true || (row.at_cap && !extended)
   }).map(row => row.servant_id))
   const autoExcluded = new Set([...capped].filter(id => !(page!=='long'&&scenario?.multi_grand && id===mashId) && !filters.allow_capped_servants.includes(id)))
-  const requiredCandidates = eligible.filter(row => !autoExcluded.has(row.id) && !filters.excluded_servants.includes(row.id))
+  const isNine = (id:number) => !!filters.exclude_nine && roster.get(id)?.level===9 &&
+    !filters.required_servants.includes(id) && !positionLocks.some(slot=>slot?.support_type==='own' && slot.id===id)
+  const nineExcluded = (id:number) => isNine(id) && !filters.nine_exempt?.includes(id)
+  const requiredCandidates = eligible.filter(row => !autoExcluded.has(row.id) && !filters.excluded_servants.includes(row.id) && !nineExcluded(row.id))
   const exclusionCandidates = eligible.filter(row => autoExcluded.has(row.id) || !filters.required_servants.includes(row.id))
   const displayedExclusions = exclusionCandidates.filter(row =>
-    autoExcluded.has(row.id) || filters.excluded_servants.includes(row.id)).map(row => row.id)
+    autoExcluded.has(row.id) || nineExcluded(row.id) || filters.excluded_servants.includes(row.id)).map(row => row.id)
   function changeExcluded(ids: number[]) {
     const selected = new Set(ids)
     const visible = new Set(exclusionCandidates.map(row => row.id))
     setFilters(current => ({...current,
-      excluded_servants: [...current.excluded_servants.filter(id => !visible.has(id)), ...ids.filter(id => !capped.has(id) || (page!=='long'&&scenario?.multi_grand && id===mashId))],
+      nine_exempt: [...(current.nine_exempt||[]).filter(id=>!visible.has(id)),
+        ...[...visible].filter(id=>isNine(id)&&!selected.has(id))],
+      excluded_servants: [...current.excluded_servants.filter(id => !visible.has(id)), ...ids.filter(id =>
+        (!nineExcluded(id) || current.excluded_servants.includes(id)) &&
+        (!capped.has(id) || (page!=='long'&&scenario?.multi_grand && id===mashId)))],
       allow_capped_servants: [...current.allow_capped_servants.filter(id => !visible.has(id)),
         ...[...capped].filter(id => visible.has(id) && !selected.has(id))]}))
   }
@@ -1427,11 +1559,11 @@ function App() {
   const searchLocks = positionLocks.map(slot => slot?.support_type === 'own' && !requiredIds.has(slot.id) ? null : slot)
   const bond15Candidates = eligible.filter(row => roster.get(row.id)?.level === 15)
   const moreRows=useRef<HTMLDivElement>(null)
-  useEffect(()=>{setVisibleCount(60)},[query,rosterClass,rosterState,rosterRarity,rosterSort,rosterDescending,account])
+  useEffect(()=>{setVisibleCount(60)},[query,rosterClass,rosterState,rosterSkillsHits,rosterRarity,rosterSort,rosterDescending,account])
   const rosterSearch = query.trim().toLowerCase()
   const shown = useMemo(() => [...roster.values()].filter(row =>
-    (!rosterClass || row.class_id === rosterClass) && (rosterRarity < 0 || row.rarity === rosterRarity) &&
-    (!rosterState || (rosterState === -1 ? row.case === null : row.case === rosterState)) &&
+    (!rosterClass.length || rosterClass.includes(row.class_id ?? -1)) && (!rosterRarity.length || rosterRarity.includes(row.rarity ?? -1)) &&
+    matchesProgress(row,rosterState) && (!rosterSkillsHits || rosterSkillsHits.has(row.servant_id)) &&
     (!rosterSearch || [row.name, row.servant_id, row.collection_no].some(field =>
       String(field ?? '').toLowerCase().includes(rosterSearch))))
     .sort((a, b) => {
@@ -1441,7 +1573,7 @@ function App() {
         return Number(first == null) - Number(second == null) || a.servant_id - b.servant_id
       }
       return (rosterDescending ? second - first : first - second) || a.servant_id - b.servant_id
-    }), [roster, rosterClass, rosterRarity, rosterState, rosterSearch, rosterSort, rosterDescending])
+    }), [roster, rosterClass, rosterRarity, rosterState, rosterSkillsHits, rosterSearch, rosterSort, rosterDescending])
   useEffect(()=>{
     if(page!=='roster'||!moreRows.current||visibleCount>=shown.length)return
     const observer=new IntersectionObserver(entries=>{
@@ -1462,6 +1594,7 @@ function App() {
       slots: scenario.slots.map((slot, index) =>
         searchLocks[index] || (slot?.id && slot.support_type === 'own' ? slot : null))},
     filters: {...filters, classes:solverScope, position_only: true,
+      required_weights:Object.fromEntries([...requiredIds].map(id=>[id,filters.required_weights?.[id]??0.5])),
       required_servants: filters.required_servants.filter(id => requiredIds.has(id)),
       required_forms: Object.fromEntries(Object.entries(filters.required_forms).filter(([id]) => requiredIds.has(Number(id)))),
       locked: searchLocks.flatMap((slot, index) => slot?.support_type === 'own' ? [index + 1] : [])}
@@ -1487,7 +1620,7 @@ function App() {
   function setRows(next:Lineup[]) {
     setPlan({...plan,[manual?'queue':'templates']:next})
   }
-  function sendTeam(team:Scenario) {
+  function sendTeam(team:Scenario, sourceFilters?:SearchRequest['filters']) {
     const dest=drafts.long
     if(!dest || !searchRequest || !team.multi_grand)return
     if(editor){setError('请先在终章规划完成当前队伍编辑。');return}
@@ -1498,6 +1631,7 @@ function App() {
     }
     const goals=[...dest.goals,...team.goals.filter(g=>!dest.goals.some(d=>d.id===g.id))]
     const next=finaleRoute({...(first?team:dest),goals})
+    queueFilters.current=sourceFilters??searchRequest.filters
     queueDraft.current={...next,slots:team.slots,fixed_costs:team.fixed_costs}
     showPickerDialog(queueDialog.current)
   }
@@ -1509,7 +1643,7 @@ function App() {
     setQuestJob(destination)
     setScenario(account?.region==='CN'?cnRoute(next):next,'long')
     setPlan({...plan,mode:'queue',queue:[...plan.queue,{name:'队伍 '+(plan.queue.length+1),job:destination,runs:0,
-      slots:team.slots.map(s=>hasSlot(s)?s:null),fixed_costs:team.fixed_costs||{},filters:searchRequest.filters}]})
+      slots:team.slots.map(s=>hasSlot(s)?s:null),fixed_costs:team.fixed_costs||{},filters:queueFilters.current??searchRequest.filters}]})
     setEditor(false)
     setRouteView('overview')
     setError('')
@@ -1609,7 +1743,7 @@ function App() {
     persist('crowns',ids)
   }
   const searchKey = searchRequest ? JSON.stringify(searchRequest) : null
-  const currentSearch = page==='solver' && completedSearch?.key === searchKey ? completedSearch : null
+  const currentSearch = page==='solver' ? completedSearch : null
   const recommendations = currentSearch?.result
 
   const draftAccept = useRef<((form:number|null)=>void)|null>(null)
@@ -1648,7 +1782,7 @@ function App() {
     formDialog.current?.close()
   }
 
-  return <CnLongContext.Provider value={cnLong}><BondEquipContext.Provider value={equips}>
+  return <NineContext.Provider value={!!filters.exclude_nine && (page==='solver'||(page==='long'&&editor))}><CnLongContext.Provider value={cnLong}><BondEquipContext.Provider value={equips}>
     <header className="top" onClick={e=>{if (!(e.target as HTMLElement).closest(".window-controls") && !desktop) openPickers.at(-1)?.close()}}
       onMouseDown={event => {
         if (!desktop || event.button !== 0 || event.detail > 1) return
@@ -1924,10 +2058,11 @@ function App() {
         {page === 'roster' ? <section className="panel">
           <div className="roster-filters">
             <label className="field">查找从者<input value={query} onChange={event => setQuery(event.target.value)} placeholder="从者名、图鉴编号或 ID"/></label>
-            <Choices classIcons label="职阶" options={jobOptions} value={rosterClass} onChange={setRosterClass}/>
-            <Choices label="星级" options={rarityOptions} value={rosterRarity} onChange={setRosterRarity}/>
-            <Choices label="羁绊进度" options={[{id: 0, name: '全部'}, ...stateNames.map((name, i) => ({id: i + 1, name})),
+            <MultiFilter classIcons label="职阶" options={jobOptions} value={rosterClass} onChange={setRosterClass}/>
+            <MultiFilter label="星级" options={rarityOptions} value={rosterRarity} onChange={setRosterRarity}/>
+            <MultiFilter label="羁绊进度" options={[{id: 0, name: '全部'}, {id:belowNine,name:'羁绊 9 以下'}, ...stateNames.map((name, i) => ({id: i + 1, name})),
               {id: -1, name: '资料缺失'}]} value={rosterState} onChange={setRosterState}/>
+            <SkillFilters value={rosterSkills} onChange={setRosterSkills}/>
           </div>
           <div className="roster-sort">
             <Choices label="排序依据" options={[...rosterSortOptions]} value={rosterSort} onChange={setRosterSort}/>
@@ -1949,6 +2084,7 @@ function App() {
               key={row.servant_id}>
               <header><ServantPortrait character={row}/><div className="roster-head-info">
                 <h3>{row.name || row.servant_id}</h3>
+                {rosterSkillsHits && <small className="skill-match">{rosterSkillsHits.get(row.servant_id)}</small>}
                 <div className="roster-meta-row">
                   <small>{row.class_id != null && <ClassIcon id={row.class_id} label={className(row.class_id)}/>} {row.rarity != null &&
                     <span className="rarity-stars" aria-label={`${row.rarity} 星`}>{'★'.repeat(row.rarity) || '☆'}</span>}</small>
@@ -2051,14 +2187,20 @@ function App() {
                   return {id,level:Math.min(r.growth_max,Math.max((r.level||0)+1,r.unlocked_cap||10))}
                 })]})}/>
               </div>
+              {!manual && scenario.goals.length>0 && <p className="hint">目标权重仅用于选队，按实际入账羁绊乘以权重比较。非目标从者按 ×1 计算。</p>}
               <div className="route-fields">{scenario.goals.map(g=>{
                 const r=roster.get(g.id)
-                return <label className="field" key={g.id}><span>{scenario.grand_ids?.includes(g.id)&&<GrandBadge/>}{r?.name||g.id} · 当前 {r?.level}</span>
-                  <select value={g.level} onChange={e=>setGoal(g.id,Number(e.target.value))}>
+                return <div className="field" key={g.id}><span>{scenario.grand_ids?.includes(g.id)&&<GrandBadge/>}{r?.name||g.id} · 当前 {r?.level}</span>
+                  <select aria-label={(r?.name||g.id)+" 目标羁绊"} value={g.level} onChange={e=>setGoal(g.id,Number(e.target.value))}>
                     <option value={0}>移除目标</option>
                     {Array.from({length:r?.growth_max||(cnLong?15:16)},(_,i)=>i+1).filter(n=>n>(r?.level||0)||n===g.level)
                       .map(n=><option key={n} value={n}>{n} 级{n>(r?.unlocked_cap||10)?' · 允许解锁':''}</option>)}
-                  </select></label>
+                  </select>
+                  {!manual && <select aria-label={(r?.name||g.id)+" 目标权重"} value={g.weight ?? 2}
+                    onChange={e=>update({goals:scenario.goals.map(goal=>goal.id===g.id?{...goal,weight:Number(e.target.value)}:goal)})}>
+                    {[1,2,3,5].map(w=><option key={w} value={w}>权重 ×{w}{w===1?' · 同普通从者':w===2?' · 默认':''}</option>)}
+                  </select>}
+                </div>
               })}</div>
               </>}
               {routeView!=='result'&&!editor&&(manual||selectedQuest!==null)&&<>
@@ -2118,7 +2260,7 @@ function App() {
                 {longResult.key!==JSON.stringify(longRequest)&&<p className="message">设置已变化，下方为上次规划结果。</p>}
                 {!!(longResult.data.shortage||longResult.data.great_shortage) && plan.shortage==='future' &&
                   <p className="message">{manual?'可切换到自动规划并配置模板，按现有库存分配梦火。':'可选择「按库存自动分配」重新规划，比较当前库存下的收益。'}</p>}
-                <LongReport key={longResult.key} data={longResult.data} crowns={longResult.crowns} equips={equips} apply={(slots,fixed)=>{
+                <LongReport characters={[...catalog,...owned]} key={longResult.key} data={longResult.data} crowns={longResult.crowns} equips={equips} apply={(slots,fixed)=>{
                   const ids=new Set(slots.filter(s=>s&&(!s.support_type||s.support_type==='own')).map(s=>s!.id))
                   setScenario({...scenario,slots:slots.map(s=>s&&{...emptySlot(),...s}),fixed_costs:fixed,goals:scenario.goals.filter(g=>ids.has(g.id))},'party')
                   setResult(null)
@@ -2167,7 +2309,7 @@ function App() {
                   const progress = slot.support_type === 'own' ? roster.get(slot.id) : undefined
                   const taken = new Set(scenario.slots.flatMap((s,j)=>s && j!==index &&
                     (s.support_type==='own')===(slot.support_type==='own') ? [s.ce_id,s.extra_ce_id] : []))
-                  const chosenEquips = equips.filter(ce => !taken.has(ce.id) && (slot.support_type !== 'own' || account.owned_equips === null || account.owned_equips[ce.id]))
+                  const chosenEquips = equips.filter(ce => !taken.has(ce.id) && (slot.support_type !== 'own' || account.owned_equips === null || canPlanEquip(ce)))
                   const gain=progress && preview?.per_run.find(g=>g.id===slot.id)
                   const fixedCost=scenario.fixed_costs?.[index+1]
                   return <article className={'slot formation-card'+(slot.grand?' slot-grand':'')+(swap===index?' moving':'')} key={index}
@@ -2284,12 +2426,17 @@ function App() {
               <PickMany board tone="required" label="必选从者" options={requiredCandidates} servants={requiredCandidates} classScope={solverScope}
                 value={searchRequest?.filters.required_servants ?? []} chooseForm={chooseRequiredForm} onChange={changeRequired} cardDetail={id => {
                   const servant = eligible.find(row => row.id === id)
-                  if (id===mashId && mode==='multi') return <small>{finaleMash}</small>
-                  if (!servant || !hasDifferentBondForms(servant)) return null
-                  return <button type="button" className="chip" aria-label={`修改 ${servant.name} 的形态`}
-                    onClick={() => setPendingForm(servant)}>{servant.forms[String(filters.required_forms[id])] || '任意'}</button>
+                  return <><select className="required-weight" aria-label={(servant?.name||id)+' 必选权重'} value={filters.required_weights?.[id]??0.5}
+                    onChange={e=>setFilter('required_weights',{...filters.required_weights,[id]:Number(e.target.value)})}>
+                    {[-0.5,0,0.5,1,2,3,5].map(w=><option key={w} value={w}>权重 ×{w}</option>)}
+                  </select>
+                  {id===mashId && mode==='multi' ? <small>{finaleMash}</small> :
+                    servant && hasDifferentBondForms(servant) && <button type="button" className="chip" aria-label={`修改 ${servant.name} 的形态`}
+                    onClick={() => setPendingForm(servant)}>{servant.forms[String(filters.required_forms[id])] || '任意'}</button>}</>
                 }}/>
               <PickMany board tone="excluded" label="排除从者" options={exclusionCandidates} servants={exclusionCandidates} classScope={solverScope}
+                headingAction={<button type="button" className="chip nine-toggle" aria-pressed={!!filters.exclude_nine}
+                  onClick={()=>setFilters(current=>({...current,exclude_nine:!current.exclude_nine,nine_exempt:[]}))}>{filters.exclude_nine?'✓ 排除羁绊 9':'排除羁绊 9'}</button>}
                 value={displayedExclusions} automatic={autoExcluded} onChange={changeExcluded} cardDetail={id => {
                   const row = roster.get(id)
                   return row && <><small>羁绊 {row.level ?? '未知'}</small>
@@ -2297,7 +2444,7 @@ function App() {
                 }}/>
             </div>
             <div className="selection-pair">
-              <PickMany board tone="required" search label="必选羁绊加成礼装" options={equips.filter(ce => account.owned_equips?.[ce.id])}
+              <PickMany board tone="required" search label="必选羁绊加成礼装" options={equips.filter(canPlanEquip)}
                 value={filters.required_equips} onChange={value => setFilter('required_equips', value)}/>
               <PickMany board tone="excluded" search label="排除羁绊加成礼装" options={equips.filter(ce => account.owned_equips?.[ce.id])} value={filters.excluded_equips} onChange={value => setFilter('excluded_equips', value)}/>
             </div>
@@ -2326,26 +2473,40 @@ function App() {
                 onChange={event => update({bond15: event.target.checked})}/> 使用羁绊 15 的队伍加成</label>
               {!cnLong && <><PickMany board label="羁绊 15 从者" options={bond15Candidates} servants={bond15Candidates} classScope={solverScope}
                 value={Object.keys(scenario.bond15_overrides || {}).map(Number)}
-                onChange={ids => update({bond15: true, bond15_overrides: Object.fromEntries(ids.map(id =>
-                  [String(id), scenario.bond15_overrides?.[id] ?? !!roster.get(id)?.at_cap]))})}/>
+                onChange={ids => {
+                  const previous = new Set(Object.keys(scenario.bond15_overrides || {}).map(Number))
+                  const added = ids.filter(id => !previous.has(id))
+                  setFilters(current => ({...current,
+                    excluded_servants: current.excluded_servants.filter(id => !added.includes(id)),
+                    allow_capped_servants: [...new Set([
+                      ...current.allow_capped_servants.filter(id =>
+                        !previous.has(id) || ids.includes(id) || current.required_servants.includes(id)),
+                      ...added
+                    ])]
+                  }))
+                  update({bond15: true, bond15_overrides: Object.fromEntries(ids.map(id =>
+                    [String(id), scenario.bond15_overrides?.[id] ?? !!roster.get(id)?.at_cap]))})
+                }}/>
               {Object.entries(scenario.bond15_overrides || {}).map(([id, full]) =>
                 <label className="check" key={id}><input type="checkbox" checked={full}
                   onChange={event => update({bond15_overrides: {...scenario.bond15_overrides, [id]: event.target.checked}})}/>
                   {roster.get(Number(id))?.name || id} · 已满</label>)}</>}
             </section>
           </section>
-          {recommendations && <section id="recommendations" className="panel solver-results" aria-live="polite">
+          {currentSearch && recommendations && <NineContext.Provider value={!!currentSearch.request.filters.exclude_nine}><section id="recommendations" className="panel solver-results" aria-live="polite">
             <div className="section-header"><h2>推荐队伍</h2><small>{recommendations.results.length} / 5 组</small></div>
+            {currentSearch.key!==searchKey && <p className="hint">{currentSearch.key==='progress-changed'?'账号进度已修改，原方案得分可能已过期':'条件已更改，以下方案仍按上次求解条件计算'} · 基础羁绊 {fmt(currentSearch.request.scenario.quest.base)}</p>}
             <div className="recommendations">
-              <SearchSummary data={recommendations}/>
+              {currentSearch.key===searchKey && !recommendations.results.some(t=>t.original) && <SearchSummary data={recommendations}/>}
               {!recommendations.results.length && <p className="message">{recommendations.proof?.status === 'infeasible'
                 ? '当前限制下无可行队伍。' : '在当前搜索范围内未找到满足条件的队伍。'}</p>}
-              {recommendations.results.map((team, rank) => <article className={`candidate${rank === 0 ? ' candidate-best' : ''}`} key={rank}>
+              {recommendations.results.map((team, rank) => <article className={`candidate${rank === 0 && !team.original ? ' candidate-best' : ''}`} key={rank}>
                 <header className="section-header candidate-header"><div className="candidate-score">
-                  <h3>方案 {rank + 1}</h3>{rank === 0 && <span className="candidate-rank-badge">{recommendations.proof?.status==='optimal'?'得分最优':'首选'}</span>}<strong>{fmt(team.score)} 理论羁绊</strong><small>自出 COST {team.cost} / {currentSearch?.request.filters.cost}</small></div>
+                  <h3>方案 {rank + 1}</h3>{team.original && <span className="candidate-rank-badge">已调整</span>}{rank === 0 && !team.original && currentSearch.key===searchKey && <span className="candidate-rank-badge">{recommendations.proof?.status==='optimal'?'得分最优':'首选'}</span>}<strong>{fmt(team.score)} 理论羁绊</strong>{team.weighted_score!=null && team.weighted_score!==team.score && <small>加权得分 {fmt(team.weighted_score)}</small>}<small>自出 COST {team.cost} / {currentSearch?.request.filters.cost}</small></div>
+                  {team.original && <button className="chip" disabled={working} onClick={()=>replaceResult(team,team.original!)}>恢复原方案</button>}
                   <button className="button secondary" disabled={working} onClick={() => applyRecommendation(team)}>
                     套用并计算场次</button>
-                  {scenario.multi_grand&&<button className="button secondary" disabled={working} onClick={()=>sendTeam({...scenario,slots:team.slots.map(s=>s&&{...emptySlot(),...s}),fixed_costs:filters.fixed_costs})}>加入终章队列</button>}</header>
+                  {currentSearch.request.scenario.multi_grand&&<button className="button secondary" disabled={working} onClick={()=>sendTeam({...currentSearch.request.scenario,slots:team.slots.map(s=>s&&{...emptySlot(),...s}),fixed_costs:team.fixedCosts??currentSearch.request.filters.fixed_costs},currentSearch.request.filters)}>加入终章队列</button>}</header>
                 <details className="search-summary">
                   <summary>收益明细 · {team.per_run.filter(g => g.score > 0).length} 人计分</summary>
                   <p>基础 {fmt(team.per_run.reduce((n,g) => n + (g.score ? g.base : 0), 0))}
@@ -2363,17 +2524,27 @@ function App() {
                   const member = (isSupport ? catalog : owned).find(row => row.id === slot.id)
                   const gains = isSupport ? undefined : team.per_run.find(row => row.id === slot.id)
                   const shownGain = gains?.score
+                  const fixedCost=(team.fixedCosts??currentSearch.request.filters.fixed_costs)[index+1]
                   return <div key={index} className={`${posClass}${isSupport ? ' candidate-slot-support' : ''}${slot.grand ? ' candidate-slot-grand' : ''}`}><small>{index < 3 ? '前排' : '后排'} {index % 3 + 1}{slot.grand && <> · <span className="grand-tag">冠位</span></>}</small>
+                    <select className="result-position" aria-label={`方案 ${rank+1} 第 ${index+1} 位换位`} disabled={working} value="" onChange={e=>editResult(team,index,Number(e.target.value))}>
+                      <option value="" disabled>换位</option>
+                      {team.slots.map((dest,i)=>i!==index && <option key={i} value={i}>{i<3?'前排':'后排'} {i%3+1} · {!dest?'空位':dest.support_type && dest.support_type!=='own'?'助战':roster.get(dest.id)?.name}</option>)}
+                    </select>
                     <div className="candidate-member"><ServantPortrait character={member} priority form={slot.form}/><b>{isSupport ? '助战' : member?.name || slot.id}</b></div>
-                    {filters.fixed_costs[index+1]!=null && <small>{isSupport?'助战固定礼装':'固定礼装 · COST '+filters.fixed_costs[index+1]}</small>}
+                    {fixedCost!=null && <small>{isSupport?'助战固定礼装':'固定礼装 · COST '+fixedCost}</small>}
                     {!isSupport && <div className="member-gain"><strong>+{fmt(shownGain)}</strong>
-                      <small>{slot.id===mashId ? (mode==='multi'?finaleMash:mashLabel(slot.form)) : member?.forms[String(slot.form)]}</small></div>}
+                      <small>{slot.id===mashId ? (currentSearch.request.scenario.multi_grand?finaleMash:mashLabel(slot.form)) : member?.forms[String(slot.form)]}</small></div>}
                     {!!gains?.replacements?.length && <details className="swap-list">
                       <summary>可替换 · {gains.replacements.length} 人</summary>
                       <div>{gains.replacements.map(({id,form,cost})=>{
                         const other=roster.get(id)
                         return <div key={id}><ServantPortrait character={other} form={form}/>
-                          <span>{other?.name||id}<small>{other?.forms[String(form)]||('灵基 '+form)} · 全队 COST {cost}</small></span>
+                          <button type="button" className="result-replace" disabled={working} onClick={()=>editResult(team,index,{id,form})}>
+                            <b>{other?.name||id} · 替换</b>
+                            <small>羁绊 {other?.level??'未知'} · {other?.forms[String(form)]||('灵基 '+form)}</small>
+                            <NextBondRuns progress={other} gain={gains}/>
+                            <small>全队 COST {cost}</small>
+                          </button>
                         </div>
                       })}</div>
                     </details>}
@@ -2388,7 +2559,7 @@ function App() {
                     </details>}
                     {member && !!member.form_bond_traits?.[String(slot.form)]?.length &&
                       <details className="trait-details"><summary>加成礼装特性</summary>
-                        <FormTraits character={member} form={String(slot.form)}/>
+                        <FormTraits character={member} form={String(slot.form)} hits={gains?.hit_labels??[]}/>
                     </details>}</div>
                 })}</div>
                 </section>
@@ -2396,7 +2567,7 @@ function App() {
                 <RecommendedEquips cards={team.equips.filter(card => card.support)} catalog={equips} support/>
               </article>)}
             </div>
-          </section>}
+          </section></NineContext.Provider>}
           </div>}
           </div></div>
           {page === 'party' && result && <section ref={results} className="panel result">
@@ -2472,7 +2643,7 @@ function App() {
           </>}
           <button className="button secondary" disabled={working} onClick={() => {
             setFilters({...defaultFilters, cost: account.cost_max ?? defaultFilters.cost})
-            setPositionLocks(Array(6).fill(null)); invalidateSearch(); setError('')
+            setPositionLocks(Array(6).fill(null)); setError('')
           }}>重置限制</button>
           <button className="button primary" disabled={working || !scenario.quest.base} onClick={solve}>
             {working ? '正在计算…' : '开始求解'}</button>
@@ -2542,14 +2713,14 @@ function App() {
         </div>
       </>}
     </DesktopDialog>
-  </BondEquipContext.Provider></CnLongContext.Provider>
+  </BondEquipContext.Provider></CnLongContext.Provider></NineContext.Provider>
 }
 
 createRoot(document.getElementById('root')!).render(<App/>)
 function SearchSummary({data}: {data: SearchResult}) {
   const {proof, timing} = data
   const upper = proof?.upper_bound
-  const score = data.results[0]?.score
+  const score = data.results[0]?.weighted_score ?? data.results[0]?.score
   return <details className="search-summary">
     <summary>{proof?.status === 'optimal' ? '首选得分已证最优' : proof?.status === 'infeasible' ? '已证无解' : '未证最优'}
       {upper != null && score != null && <> · 上界 {fmt(upper)} · 差距 ≤ {fmt(upper-score)}
@@ -2568,8 +2739,13 @@ type LongResult = {
     events:string[]; unlocks:string[]; credited:number; theoretical:number; members:LongMember[]}[]
 }
 
-function LongReport({data, crowns, equips, apply, disabled}: {data:LongResult; crowns:number[]; equips:Equip[]; apply:(slots:Scenario['slots'],fixed:Filters['fixed_costs'])=>void; disabled:boolean}) {
+function LongReport({characters, data, crowns, equips, apply, disabled}: {characters:Character[]; data:LongResult; crowns:number[]; equips:Equip[]; apply:(slots:Scenario['slots'],fixed:Filters['fixed_costs'])=>void; disabled:boolean}) {
   const cnLong=useContext(CnLongContext)
+  const byId = new Map(characters.map(c=>[c.id,c]))
+  const identity = (id:number, name:string, grand=crowns.includes(id)) =>
+    <span className="report-member">{id>0 && <Portrait face={byId.get(id)?.face}/>}
+      <span>{grand && <GrandBadge/>}{name}</span></span>
+  const complete = data.goals.length>0 && data.goals.every(g=>g.run!==null)
   const cards = new Map(equips.map(e=>[e.id,e.name]))
   const [order,setOrder]=useState('credited')
   const [reverse,setReverse]=useState(false)
@@ -2599,9 +2775,10 @@ function LongReport({data, crowns, equips, apply, disabled}: {data:LongResult; c
     <p className="hint">未入账占比 {data.theoretical ? ((data.theoretical-data.credited)*100/data.theoretical).toFixed(3) : 0}%</p>
     <p>梦火 × {data.lanterns}{!cnLong && <> · 大梦火 × {data.great}</>}</p>
     {!!(data.shortage||data.great_shortage)&&<p className="message">还需梦火 {data.shortage} 个{!cnLong && <> · 大梦火 {data.great_shortage} 个</>}</p>}
+    {complete && <p className="positive">{data.runs ? '第 '+fmt(data.runs)+' 场达成全部目标' : '全部目标已达成，无需周回'}</p>}
     {data.reason&&<p className="message">剩余 {fmt(data.requested-data.runs)} 场 · {data.reason}</p>}
     {data.warnings.map((w,i)=><p className="hint" key={i}>{w}</p>)}
-    {data.goals.map((g,i)=><p key={i} className="message">{crowns.includes(g.id)&&<GrandBadge/>}{g.name} · 羁绊 {g.level} 级 · {g.run===null?'本计划内未达成':g.run===0?'已达成':'第 '+fmt(g.run)+' 场达成'}</p>)}
+    {data.goals.map((g,i)=><p key={i} className="message">{identity(g.id,g.name)} · 羁绊 {g.level} 级 · {g.run===null?'本计划内未达成':g.run===0?'已达成':'第 '+fmt(g.run)+' 场达成'}</p>)}
     <div className="section-header"><h3>从者累计收益</h3><div className="preset-row">
       <select value={order} aria-label="累计收益排序" onChange={e=>setOrder(e.target.value)}>
         <option value="credited">实际入账</option><option value="loss">未入账</option><option value="appearances">出场次数</option>
@@ -2609,7 +2786,7 @@ function LongReport({data, crowns, equips, apply, disabled}: {data:LongResult; c
       </select><button className="chip" onClick={()=>setReverse(!reverse)}>{reverse?'↑ 升序':'↓ 降序'}</button>
     </div></div>
     <div className="long-table"><table><thead><tr><th>从者</th><th>场次</th><th>等级与进度</th><th>理论</th><th>实际入账</th><th>未入账</th></tr></thead>
-      <tbody>{members.map(m=><tr key={m.id}><td>{crowns.includes(m.id)&&<GrandBadge/>}{m.name}</td><td>{fmt(m.appearances)}</td>
+      <tbody>{members.map(m=><tr key={m.id}><td>{identity(m.id,m.name)}</td><td>{fmt(m.appearances)}</td>
         <td>{m.start} → {m.level} · {m.percent}%<progress aria-label={m.name+'等级进度'} value={m.percent} max={100}/>
           <small>{m.remaining?'距下级 '+fmt(m.remaining):'已达上限'}</small></td>
         <td>{fmt(m.theoretical)}</td><td className="positive">{fmt(m.credited)}</td><td className={m.theoretical>m.credited?'negative':''}>{fmt(m.theoretical-m.credited)}</td>
@@ -2635,11 +2812,11 @@ function LongReport({data, crowns, equips, apply, disabled}: {data:LongResult; c
         .filter(Boolean).map(id=>(slot.support_type && slot.support_type!=='own'?'助战 · ':'')+(cards.get(id!)||id)):[])
       const before=prior?gear(prior):[], after=gear(s)
       const removed=before.filter(n=>!after.includes(n)), added=after.filter(n=>!before.includes(n))
-      const diff = (a:LongMember[],b:LongMember[]) => a.filter(m=>!b.some(x=>x.id===m.id)).map(m=>(crowns.includes(m.id)?'［冠位］':'')+m.name).join('、')
+      const diff = (a:LongMember[],b:LongMember[]) => a.filter(m=>!b.some(x=>x.id===m.id)).map(m=><span key={m.id}>{identity(m.id,m.name)}</span>)
       const out = diff(prev,s.members), enter = diff(s.members,prev)
       return <details id={"stage-"+i} className={"long-stage"+(focus===i?" selected-stage":"")} key={i} open={i===focus || s.changed}>
         <summary>{s.job?className(s.job)+" · ":""}{s.name} · 第 {fmt(s.start)}–{fmt(s.end)} 场 · {s.changed?'换队 · ':''}入账 {fmt(s.credited)}</summary>
-        {s.changed && <p>{out || enter ? <><span className="negative">{out||'空位'}</span> → <span className="positive">{enter||'空位'}</span></> : '调整礼装、形态或位置'}</p>}
+        {s.changed && <p>{out.length || enter.length ? <><span className="negative">{out.length?out:'空位'}</span> → <span className="positive">{enter.length?enter:'空位'}</span></> : '调整礼装、形态或位置'}</p>}
         {s.changed && !!(added.length||removed.length) && <p>礼装　<span className="negative">{removed.join('、')||'无'}</span> → <span className="positive">{added.join('、')||'无'}</span></p>}
         {s.unlocks.map(msg=><p key={msg}>{msg}</p>)}
         <ol>{s.slots.map((slot,j)=>{
@@ -2648,7 +2825,7 @@ function LongReport({data, crowns, equips, apply, disabled}: {data:LongResult; c
           const old=prior?.slots[j]
           const changed=prior && (old?.id!==slot?.id || old?.form!==slot?.form || old?.ce_id!==slot?.ce_id || old?.extra_ce_id!==slot?.extra_ce_id)
           return <li key={j} className={changed?'changed-slot':''}>{slot ? <>
-            <strong>{(aid?slot.grand:crowns.includes(slot.id))&&<GrandBadge/>}{aid?'助战':m?.name} {slot.form ? '· 形态 '+slot.form : ''}</strong>
+            <strong>{identity(slot.id,aid ? (byId.get(slot.id)?.name || '助战') : (m?.name || byId.get(slot.id)?.name || '从者'),aid?!!slot.grand:crowns.includes(slot.id))}{aid && byId.has(slot.id) && ' · 助战'} {slot.form ? '· 形态 '+slot.form : ''}</strong>
             {m && !aid && <span> +{fmt(m.credited)}</span>}
             <small>{[gearCosts[String(j+1)] != null ? (slot.support_type && slot.support_type!=='own'?'助战固定礼装':'固定礼装 · COST '+gearCosts[String(j+1)]) : '',
               slot.ce_id ? cards.get(slot.ce_id)||slot.ce_id : '',

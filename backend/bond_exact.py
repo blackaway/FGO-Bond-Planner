@@ -13,7 +13,7 @@ from bond_knapsack import unconditional_chains
 def solve_exact(*, fixed, positions, fixed_costs, support_index, support_keys, support_options, own_options,
                 required, required_ce, own_count, ce_limit, budget, eligible, state,
                 effects, equip_meta, servant_cost, forms_for, original_by_id, base, bond15, teapots,
-                free_extra, crowns, assign_own_set, measure, incumbent, matrix, deadline, roster_groups, free_cap=5):
+                free_extra, crowns, assign_own_set, measure, incumbent, matrix, deadline, roster_groups, free_cap=5, weights=None):
     try:
         from ortools.sat.python import cp_model
     except ImportError:
@@ -109,7 +109,7 @@ def solve_exact(*, fixed, positions, fixed_costs, support_index, support_keys, s
                 raw = base * (1000 + support_rate + (200 if front else 0)) // 1000
                 max_score = (6 * raw + event_flat + sum(max(0, flat) for flat in flats)) * (2 if teapots else 1)
                 if not progress["full"]:
-                    scores[(raw, max_score, event_rate, event_flat, rates, flats)].append(var)
+                    scores[((weights or {}).get(sid, 1), raw, max_score, event_rate, event_flat, rates, flats)].append(var)
         model.add(sum(per_servant) == 1 if sid in mandatory else sum(per_servant) <= capacity)
     for front in groups:
         model.add(sum(placement[front]) <= len(groups[front]))
@@ -129,7 +129,7 @@ def solve_exact(*, fixed, positions, fixed_costs, support_index, support_keys, s
     provider_rate = sum(providers)
     multiplier = 2 if teapots else 1
     earned = []
-    for (raw, maximum_gain, event_rate, event_flat, rates, flats), members in scores.items():
+    for (weight, raw, maximum_gain, event_rate, event_flat, rates, flats), members in scores.items():
         checkpoint()
         if perf_counter() >= deadline:
             return None, None, "unresolved"
@@ -149,14 +149,14 @@ def solve_exact(*, fixed, positions, fixed_costs, support_index, support_keys, s
             credited = model.new_int_var(0, maximum_gain, "")
             model.add(credited == gain).only_enforce_if(use)
             model.add(credited == 0).only_enforce_if(~use)
-            earned.append(credited)
+            earned.append(credited * int(2 * weight))
 
     total = sum(earned)
     scale = budget + 1
     model.maximize(total * scale - cost)
     if incumbent:
         baseline, _, lineup, _ = incumbent
-        model.add(total >= baseline)
+        model.add(total >= int(2 * baseline))
         own_hint = {slot[key] for slot in lineup if slot and slot.get("support_type", "own") == "own"
                     for key in ("ce_id", "extra_ce_id") if slot.get(key)}
         support_hint = {lineup[support_index].get(key) for key in ("ce_id", "extra_ce_id")}
@@ -197,7 +197,7 @@ def solve_exact(*, fixed, positions, fixed_costs, support_index, support_keys, s
             team[support_index]["grand"] = True
     assembled = assign_own_set(team, {ce for ce, flag in own.items() if solver.value(flag)})
     result = measure(assembled) if assembled else None
-    if result is None or result[0] != solver.value(total):
+    if result is None or 2 * result[0] != solver.value(total):
         return None, None, "unresolved"
-    upper = result[0] if status == cp_model.OPTIMAL else floor((solver.best_objective_bound + budget) / scale)
+    upper = result[0] if status == cp_model.OPTIMAL else floor((solver.best_objective_bound + budget) / scale) / 2
     return result, upper, "optimal" if upper == result[0] else "bounded"

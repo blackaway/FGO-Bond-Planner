@@ -15,7 +15,7 @@ CE_FAMILIES = {
     **dict.fromkeys(range(9308100, 9308170, 10), 9308100),
     **dict.fromkeys(range(9311310, 9311520, 10), HEROIC_PINNACLE_MASH),
 }
-CE_FAMILY_NAMES = {9400970: "英灵肖像", 9308100: "英灵逢魔", HEROIC_PINNACLE_MASH: "英霊極点"}
+CE_FAMILY_NAMES = {9400970: "英灵肖像", 9308100: "英灵逢魔", HEROIC_PINNACLE_MASH: "英灵极点"}
 
 
 MASH = 800100
@@ -126,6 +126,12 @@ def has_distinct_forms(sid, servant, forms, cleared, metadata):
         )
         profiles.add((frozenset(form_traits(servant, int(key), cleared)), cost))
     return len(profiles) > 1
+
+
+def required_weight(value, error):
+    if type(value) not in (float, int) or value not in (-0.5, 0, 0.5, 1, 2, 3, 5):
+        raise error("必选从者权重无效。")
+    return value
 
 
 def planning_effects(effects):

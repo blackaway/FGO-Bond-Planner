@@ -2,6 +2,7 @@
 from time import perf_counter
 
 from bond_jobs import checkpoint
+from planner_catalog import class_group, required_weight
 from bond_long import Route, make_advance, summarize
 
 
@@ -27,6 +28,7 @@ def schedule(body, snapshot, search, parse, progress, settle, cost, integer, err
     missing.update(roster.keys()-state.keys())
     bond15 = source.get("bond15", True) is True
     goals = {}
+    weights = {}
     if not isinstance(source.get("goals", []), list):
         raise error("目标列表无效。")
     for g in source.get("goals", []):
@@ -36,6 +38,7 @@ def schedule(body, snapshot, search, parse, progress, settle, cost, integer, err
         if sid in goals or sid not in state or sid in missing:
             raise error("从者重复或进度缺失。")
         goals[sid] = integer(g.get("level"), "目标等级", 1, min(16, len(units[sid]["bondGrowth"])))
+        weights[sid] = integer(g.get("weight", 2), "目标权重", 1, 5) - 1
     strict = not manual and config.get("strict") is True
     if strict and not goals:
         raise error("限制补位名单时请先选择目标从者。")
@@ -88,6 +91,10 @@ def schedule(body, snapshot, search, parse, progress, settle, cost, integer, err
                     must.add(integer(slot.get("id"), "从者", 1, 2**31-1))
             if must - state.keys() or must & missing:
                 raise error("必选从者缺少账号进度。")
+            raw_weights = filters.get("required_weights", {})
+            if not isinstance(raw_weights, dict) or not isinstance(filters.get("nine_exempt", []), list):
+                raise error("编队设置无效。")
+            row["weights"] = {n: required_weight(raw_weights[str(n)], error)-1 for n in must if str(n) in raw_weights}
             row.update(must=must, filters=filters, slots=slots)
         entries.append(row)
     if not entries:
@@ -117,7 +124,9 @@ def schedule(body, snapshot, search, parse, progress, settle, cost, integer, err
             if sid in goals and e["level"] >= goals[sid]:
                 notes[row["key"]] = units[sid]["name"] + " 已达目标"
                 return
-        step = advance(route, index, end)
+        f = row.get("filters", {})
+        stop_at_nine = ids - row.get("must", set()) - set(f.get("nine_exempt", [])) if f.get("exclude_nine") else set()
+        step = advance(route, index, end, stop_at_nine)
         for sid in ids:
             if needs(sid) and step.state[sid]["cap"] == route.state[sid]["cap"] and sid not in providers and not (manual and bond15 and route.state[sid]["level"] == 15 and sid not in goals):
                 notes[row["key"]] = "同时解锁所需梦火不足"
@@ -140,8 +149,13 @@ def schedule(body, snapshot, search, parse, progress, settle, cost, integer, err
     reason = ""
     previous = None
     simulated = None
+    def complete():
+        return bool(goals) and all(route.state[sid]["level"] >= level for sid, level in goals.items())
+
     if manual:
         for row in entries:
+            if complete():
+                break
             start = route.runs
             end = min(runs, start+(row["limit"] or runs))
             while route.runs < end:
@@ -149,14 +163,14 @@ def schedule(body, snapshot, search, parse, progress, settle, cost, integer, err
                 if not step:
                     break
                 route = step
-                if not row["limit"]:
+                if complete() or not row["limit"]:
                     break
             if route.runs == runs:
                 break
-        if route.runs < runs:
+        if route.runs < runs and not complete():
             reason = "队列已结束，请追加队伍或调整解锁目标。"
 
-    while not manual and route.runs < runs:
+    while not manual and route.runs < runs and not complete():
         checkpoint("比较当前可用队伍")
         if perf_counter() >= deadline:
             reason = "已达到搜索时间预算，可缩小模板范围后继续规划。"
@@ -269,7 +283,7 @@ def schedule(body, snapshot, search, parse, progress, settle, cost, integer, err
                     return []
                 def priority(path):
                     members, price, _, space = path
-                    return (len(members & locked), -len(members & retained), -space, price)
+                    return (-sum(weights.get(n, 0) for n in members), len(members & locked), -len(members & retained), -space, price)
                 paths.sort(key=priority)
                 beam = paths[:8] + [min(paths, key=lambda path: path[1])]
             result = []
@@ -299,6 +313,9 @@ def schedule(body, snapshot, search, parse, progress, settle, cost, integer, err
             providers = {sid for sid in f.get("allow_capped_servants", []) if bond15 and sid in state
                          and route.state[sid]["level"] == 15 and sid not in goals}
             omit = (blocked-providers) | set(f.get("excluded_servants", [])) | (reserve-must)
+            if f.get("exclude_nine"):
+                omit |= {n for n in state if route.state[n]["level"] == 9
+                         and n not in must and n not in f.get("nine_exempt", [])}
             if strict:
                 omit |= roster.keys()-pending-must-providers
             choices = [idx for idx in row["choices"] if not pool[idx][1] & omit]
@@ -337,6 +354,38 @@ def schedule(body, snapshot, search, parse, progress, settle, cost, integer, err
                         choices += generate(row, omit | (scarce-allowed), extra)
                     if choices:
                         break
+                # Also search a target-biased lineup before the ordinary top teams
+                # crowd out lower-yield goals. Preserve all template restrictions.
+                jobs = {class_group(j) for j in f.get("classes", [])}
+                preferred = {n for n in pending-omit-must-extra if weights[n]
+                             and (not jobs or class_group(roster[n]["class_id"]) in jobs)}
+                free = 5-len(must|extra)
+                if preferred and free > 0 and perf_counter() < deadline:
+                    forced = set(extra)
+                    ordered = sorted(preferred, key=lambda n: (-weights[n], n in locked, n))
+                    for n in ordered:
+                        if len(must|forced) >= 5:
+                            break
+                        if affordable(must|forced|{n}):
+                            forced.add(n)
+                    # Let the solver choose between equally weighted targets.
+                    if len(preferred) >= free and len(forced-extra) == free:
+                        cutoff = min(weights[n] for n in forced-extra)
+                        high = {n for n in preferred if weights[n] >= cutoff}
+                        bias = omit | (roster.keys()-high-must-extra)
+                        forced = extra | {n for n in high if weights[n] > cutoff}
+                    else:
+                        bias = omit
+                    biased = [idx for idx in generate(row, bias, forced) if affordable(pool[idx][1])]
+                    # A full target lineup may exceed COST or available lanterns.
+                    if not biased and perf_counter() < deadline:
+                        first = next((n for n in ordered
+                                      if affordable(must|extra|{n})), None)
+                        if first is not None:
+                            biased = [idx for idx in generate(row, omit, extra|{first}) if affordable(pool[idx][1])]
+                    choices = biased + choices
+                    if choices:
+                        notes.pop(row["key"], None)
                 if choices:
                     row["choices"] = list(dict.fromkeys(choices + (row["choices"] if refresh else [])))[:10]
                 choices = list(dict.fromkeys(choices + fallback))
@@ -345,7 +394,8 @@ def schedule(body, snapshot, search, parse, progress, settle, cost, integer, err
                 step = simulate(row, idx, runs)
                 if not step:
                     continue
-                gain = (step.credited-route.credited)/(step.runs-route.runs)
+                bonus = sum(row["weights"].get(m["id"], weights.get(m["id"], 0))*m["credited"] for m in step.stages[-1]["members"])
+                gain = (step.credited-route.credited+bonus)/(step.runs-route.runs)
                 spent = route.lanterns-step.lanterns+route.great-step.great
                 retained = len(pool[route.team][1] & pool[idx][1]) if previous else 0
                 local = config.get("strategy") == "local"

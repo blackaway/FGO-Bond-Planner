@@ -54,6 +54,80 @@ class FinaleSnapshot(unittest.TestCase):
     def row(ids, runs=1, job=1):
         return dict(job=job, runs=runs, slots=[dict(id=i) for i in ids]+[None]*(6-len(ids)))
 
+    def test_pinnacle(self):
+        row = self.row(self.free[:2])
+        before = self.simulate(1, queue=[row])["stages"][0]
+        row["slots"][0]["ce_id"] = 9311450
+        after = self.simulate(1, queue=[row])["stages"][0]
+        self.assertEqual(after["cost"] - before["cost"], 9)
+        for a, b in zip(after["members"], before["members"]):
+            self.assertGreater(a["theoretical"], b["theoretical"])
+        result = self.simulate(1, templates=[dict(slots=[None]*6, filters=dict(cost=116, required_equips=[9311450]))])
+        self.assertTrue(any(9311450 in (s.get("ce_id"), s.get("extra_ce_id"))
+                            for s in result["stages"][0]["slots"] if s and s.get("support_type","own") == "own"))
+
+    def test_stop_at_last_goal(self):
+        a,b,c = self.free[:3]
+        levels = {r["servant_id"]:r["level"] for r in self.snapshot["roster"]}
+        goals = [dict(id=n, level=levels[n]+1) for n in (a,b)]
+        queue = [self.row([n], 1000) for n in (a,b,c)]
+        templates = [dict(slots=[None]*6, filters=dict(cost=116, required_servants=[n])) for n in (a,b,c)]
+        for config in (dict(queue=queue),dict(templates=templates)):
+            r = self.simulate(3000, goals=goals, **config)
+            self.assertTrue(all(g["run"] is not None for g in r["goals"]))
+            self.assertEqual(r["runs"], max(g["run"] for g in r["goals"]))
+            self.assertFalse(r["reason"])
+            self.assertLess(r["runs"], 3000)
+        self.assertEqual(self.simulate(3,queue=queue)["runs"], 3)
+
+    def test_required_weights_and_nine(self):
+        sid = self.free[0]
+        nine = {r["servant_id"] for r in self.snapshot["roster"] if r["level"] == 9}
+        for weight in (-0.5, 0, 0.5, 1, 2):
+            filters = dict(cost=116, required_servants=[sid], required_weights={str(sid): weight},
+                           exclude_nine=True, seconds=1)
+            scenario = dict(slots=[None]*6, multi_grand=True, grand_ids=self.snapshot["settings"]["crowns"],
+                            quest=dict(base=5436))
+            res = self.client.post("/api/recommendations", json=dict(snapshot_id=3, scenario=scenario, filters=filters))
+            self.assertEqual(res.status_code, 200)
+            self.assertTrue(res.json["results"])
+            for team in res.json["results"]:
+                gains = team["per_run"]
+                ids = {m["id"] for m in gains}
+                self.assertIn(sid, ids)
+                self.assertFalse((nine-{sid}) & ids)
+                self.assertEqual(team["score"], sum(m["score"] for m in gains))
+                self.assertEqual(team["weighted_score"], sum(
+                    m["score"]*(weight if m["id"] == sid else 1) for m in gains))
+
+    def test_recalculate_lineup(self):
+        from unittest.mock import patch
+        f = dict(cost=116, seconds=1, required_servants=[self.free[0]],
+                 required_weights={str(self.free[0]):0.5})
+        scenario = dict(snapshot_id=3, slots=[None]*6, multi_grand=True, quest=dict(base=5436),
+                        grand_ids=self.snapshot["settings"]["crowns"])
+        response = self.client.post("/api/recommendations", json=dict(snapshot_id=3, filters=f, scenario=scenario))
+        team = response.json["results"][0]
+        slots = team["slots"]
+        pools = [[dict(id=s["id"], form=s.get("form",0))] if s and s.get("support_type","own")=="own"
+                 else [] for s in slots]
+        def refresh():
+            with patch.object(b, "recommend", side_effect=AssertionError("unexpected solver call")):
+                r = self.client.post("/api/recommendations/recalculate",
+                                     json=dict(scenario, filters=f, slots=slots, pools=pools))
+            self.assertEqual(r.status_code, 200, r.json.get("error"))
+            return r.json
+        original = refresh()
+        for key in ("score","weighted_score","cost","equips"):
+            self.assertEqual(original[key],team[key])
+        slots[0],slots[5] = slots[5],slots[0]
+        pools[0],pools[5] = pools[5],pools[0]
+        moved = refresh()
+        self.assertEqual(moved["cost"], original["cost"])
+        preview = self.client.post("/api/preview",json=dict(scenario,slots=slots)).json
+        self.assertEqual([g["theoretical"] for g in moved["per_run"]],
+                         [g["theoretical"] for g in preview["per_run"]])
+
     def test_ledger(self):
         a,b,c = self.free[:3]
         result = self.simulate(5, queue=[self.row([a,b],2), self.row([a,c],3)])
@@ -96,6 +170,14 @@ class FinaleSnapshot(unittest.TestCase):
         replay=self.simulate(100,queue=queue)
         for key in ("runs","credited","theoretical","members"):
             self.assertEqual(result[key],replay[key])
+
+    def test_weighted_fill(self):
+        targets = self.free[:2]
+        result = self.simulate(5, goals=[dict(id=n, level=10, weight=5) for n in targets],
+                               templates=[dict(slots=[None]*6, filters=dict(cost=116))])
+        earned = {m["id"] for m in result["members"] if m["credited"] > 0}
+        self.assertTrue(set(targets) <= earned)
+        self.assertTrue(earned - set(targets))
 
     def test_strict_permissions(self):
         goals=[dict(id=r["servant_id"],level=r["level"]+1) for r in self.full[:8]]
